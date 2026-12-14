@@ -63,7 +63,7 @@ fetch_patches() {
   RVP="$TOOLS/patches-$PATCHES_VERSION.rvp"
   [[ -s "$RVP" ]] || {
     mkdir -p "$TOOLS"
-    local placeholder='{v}'
+    local placeholder='@VERSION@'
     download "${PATCHES_URL//"$placeholder"/$PATCHES_VERSION}" "$RVP"
   }
 }
