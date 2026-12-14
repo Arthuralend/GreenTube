@@ -38,7 +38,8 @@ YouTube.apk ──► revanced-cli + patches.rvp ──► GreenTube.apk
 
 ## Что понадобится
 
-- Компьютер с Linux, macOS или Windows (через WSL/Git Bash), **Java 17+** и `curl`.
+- Компьютер с Linux, macOS или Windows (через WSL/Git Bash), **Java 17+** и `curl`
+  (для Mac — см. раздел [«Сборка на Mac»](#сборка-на-mac)).
 - Телефон на Android 8+.
 
 ## Сборка
@@ -70,6 +71,31 @@ YouTube.apk ──► revanced-cli + patches.rvp ──► GreenTube.apk
 > **Сохраните `keystore/greentube.keystore`.** Им подписывается приложение.
 > Если ключ потеряется, следующую версию GreenTube нельзя будет поставить поверх —
 > придётся удалять старую вместе с настройками.
+
+### Сборка на Mac
+
+GreenTube — приложение для **Android**; версии для самого macOS нет (ReVanced
+патчит только Android-приложения). Но собрать APK на Mac можно:
+
+```bash
+brew install --cask temurin
+```
+
+```bash
+git clone https://github.com/arthuralend/greentube.git && cd greentube
+```
+
+```bash
+./build.sh --versions
+```
+
+Дальше всё как выше: `./build.sh ~/Downloads/youtube.apk`, готовый файл —
+в `out/`. Перекиньте его на телефон (AirDrop не подойдёт — через Telegram,
+облако, кабель или `adb install`). Встроенный в macOS bash 3.2 подходит.
+
+Смотреть YouTube без рекламы на самом Mac можно иначе: [FreeTube](https://freetubeapp.io)
+(открытый клиент YouTube без рекламы, со скачиванием) или браузер с uBlock Origin;
+скачивать из терминала — `yt-dlp` (`brew install yt-dlp`).
 
 ### Где взять патчи, если скачивание не работает
 
@@ -124,7 +150,8 @@ Workflow `.github/workflows/build.yml` собирает GreenTube в облак�
   для скачивания, а раздавать модифицированный YouTube нельзя. В публичном
   репозитории workflow остановится с ошибкой — собирайте локально.
 - Чтобы обновления вставали поверх, добавьте секреты репозитория:
-  `KEYSTORE_BASE64` (результат `base64 -w0 keystore/greentube.keystore`) и, если
+  `KEYSTORE_BASE64` (результат `base64 -w0 keystore/greentube.keystore`, на Mac —
+  `base64 -i keystore/greentube.keystore`) и, если
   задавали, `KEYSTORE_PASSWORD`, `KEYSTORE_ENTRY_PASSWORD`. Если секрета нет,
   при первом запуске новый ключ выгрузится отдельным артефактом на 1 день —
   сохраните его как секрет.

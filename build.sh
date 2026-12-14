@@ -87,8 +87,9 @@ build() {
 
   local args=(patch -b -p "$RVP")
 
-  for p in "${ENABLE_PATCHES[@]}"; do args+=(-e "$p"); done
-  for p in "${DISABLE_PATCHES[@]}"; do args+=(-d "$p"); done
+  # Форма ${a[@]+...} нужна для bash 3.2 (macOS): иначе пустой массив + set -u = ошибка.
+  for p in ${ENABLE_PATCHES[@]+"${ENABLE_PATCHES[@]}"}; do args+=(-e "$p"); done
+  for p in ${DISABLE_PATCHES[@]+"${DISABLE_PATCHES[@]}"}; do args+=(-d "$p"); done
 
   # Брендинг: опции (-O) указываются перед -e соответствующего патча.
   local icon="$ROOT/$ICON_DIR"
