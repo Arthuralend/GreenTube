@@ -5,7 +5,7 @@
 // свайпы двумя пальцами, ⌘+клик и «Открыть в новой вкладке».
 
 const {
-  app, BaseWindow, WebContentsView, Menu, clipboard, ipcMain, nativeTheme, net, session, shell,
+  app, BaseWindow, WebContentsView, Menu, clipboard, dialog, ipcMain, nativeTheme, net, session, shell,
 } = require('electron')
 const crypto = require('node:crypto')
 const fs = require('node:fs')
@@ -14,7 +14,7 @@ const { ElectronBlocker } = require('@ghostery/adblocker-electron')
 const { adsLists } = require('@ghostery/adblocker')
 
 const settings = require('./settings')
-const { startDownload, updateYtDlp, downloadsFolder } = require('./downloader')
+const { startDownload, updateYtDlp, downloadsFolder, setStatusListener, setCookieProvider, logFile } = require('./downloader')
 
 const HOME_URL = process.env.GREENTUBE_START_URL || 'https://www.youtube.com/'
 const SPONSORBLOCK_API = process.env.GREENTUBE_SPONSORBLOCK_API || 'https://sponsor.ajay.app'
@@ -68,6 +68,40 @@ function normalizeUrl(url) {
     }
   } catch { /* как есть */ }
   return url
+}
+
+/** ID видео из ссылки YouTube (watch?v=, youtu.be/, /shorts/, /live/) или null. */
+function videoIdFromUrl(url) {
+  try {
+    const parsed = new URL(normalizeUrl(url))
+    if (!hostMatches(parsed.href, YOUTUBE_HOSTS)) return null
+    const v = parsed.searchParams.get('v')
+    if (parsed.pathname === '/watch' && VIDEO_ID_REGEX.test(v ?? '')) return v
+    const m = /^\/(?:shorts|live|embed)\/([\w-]{11})/.exec(parsed.pathname)
+    return m ? m[1] : null
+  } catch {
+    return null
+  }
+}
+
+/** Пункты «Скачать…» для контекстного меню — запасной путь, если кнопку на странице не видно. */
+function downloadMenuItems(videoId, title) {
+  const go = payload => () => {
+    if (!startDownload({ videoId, title, ...payload })) {
+      dialog.showMessageBox({ type: 'info', message: tr('Это видео уже скачивается', 'This video is already downloading') })
+    }
+  }
+  return [{
+    label: tr('Скачать', 'Download'),
+    submenu: [
+      { label: tr('Видео 2160p (4K)', 'Video 2160p (4K)'), click: go({ kind: 'video', maxHeight: 2160 }) },
+      { label: tr('Видео 1080p', 'Video 1080p'), click: go({ kind: 'video', maxHeight: 1080 }) },
+      { label: tr('Видео 720p', 'Video 720p'), click: go({ kind: 'video', maxHeight: 720 }) },
+      { type: 'separator' },
+      { label: tr('Только звук (MP3)', 'Audio only (MP3)'), click: go({ kind: 'audio', audioFormat: 'mp3' }) },
+      { label: tr('Только звук (M4A)', 'Audio only (M4A)'), click: go({ kind: 'audio', audioFormat: 'm4a' }) },
+    ],
+  }]
 }
 
 // --- User-Agent -------------------------------------------------------------
@@ -449,7 +483,15 @@ function showContextMenu(tab, params) {
     } else {
       items.push({ label: tr('Открыть в браузере', 'Open in Browser'), click: () => shell.openExternal(link) })
     }
-    items.push({ label: tr('Скопировать ссылку', 'Copy Link'), click: () => clipboard.writeText(link) }, { type: 'separator' })
+    items.push({ label: tr('Скопировать ссылку', 'Copy Link'), click: () => clipboard.writeText(link) })
+    const linkVideo = videoIdFromUrl(link)
+    if (linkVideo && settings.get('downloadButton')) items.push(...downloadMenuItems(linkVideo, params.linkText || linkVideo))
+    items.push({ type: 'separator' })
+  } else {
+    const pageVideo = videoIdFromUrl(wc.getURL())
+    if (pageVideo && settings.get('downloadButton')) {
+      items.push(...downloadMenuItems(pageVideo, wc.getTitle().replace(/ - YouTube$/, '')), { type: 'separator' })
+    }
   }
   if (params.isEditable) {
     items.push(
@@ -576,6 +618,7 @@ function buildMenu() {
         { type: 'separator' },
         { label: tr('Открыть папку загрузок', 'Open downloads folder'), click: () => { fs.mkdirSync(downloadsFolder(), { recursive: true }); shell.openPath(downloadsFolder()) } },
         { label: tr('Обновить yt-dlp', 'Update yt-dlp'), click: () => updateYtDlp() },
+        { label: tr('Журнал скачиваний', 'Download log'), click: () => { if (fs.existsSync(logFile())) shell.showItemInFolder(logFile()); else dialog.showMessageBox({ type: 'info', message: tr('Скачиваний ещё не было', 'No downloads yet') }) } },
         { type: 'separator' },
         { role: 'hide', label: tr('Скрыть GreenTube', 'Hide GreenTube') },
         { role: 'hideOthers', label: tr('Скрыть остальные', 'Hide Others') },
@@ -664,6 +707,18 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(async () => {
     nativeTheme.themeSource = 'system'
+    // Ход скачивания — во все вкладки YouTube (страница показывает всплывашку).
+    setStatusListener((status) => {
+      for (const tab of tabs) {
+        const wc = tab.view.webContents
+        if (!wc.isDestroyed() && isYouTubeUrl(wc.getURL())) wc.send('greentube:download-status', status)
+      }
+    })
+    // Cookies аккаунта для yt-dlp — только YouTube и Google.
+    setCookieProvider(async () => {
+      const all = await session.defaultSession.cookies.get({})
+      return all.filter(c => /(^|\.)(youtube\.com|google\.com)$/.test(c.domain.replace(/^\./, '')))
+    })
     app.setAboutPanelOptions({
       applicationName: 'GreenTube',
       credits: tr(

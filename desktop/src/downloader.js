@@ -10,7 +10,7 @@
 
 const { spawn } = require('node:child_process')
 const { existsSync } = require('node:fs')
-const { chmod, copyFile, mkdir, stat } = require('node:fs/promises')
+const { appendFile, chmod, copyFile, mkdir, rm, stat, writeFile } = require('node:fs/promises')
 const { basename, join } = require('node:path')
 const { app, BaseWindow, Notification, shell } = require('electron')
 
@@ -28,6 +28,53 @@ const activeDownloads = new Map()
 
 /** @type {Promise<string> | null} */
 let ytDlpReady = null
+
+/** Куда сообщать о ходе скачивания (страница показывает это всплывашками). */
+let statusListener = () => {}
+/** Откуда брать cookies YouTube из сессии приложения. */
+let cookieProvider = async () => []
+
+function setStatusListener(fn) { statusListener = fn }
+function setCookieProvider(fn) { cookieProvider = fn }
+
+function emitStatus(status) {
+  try { statusListener(status) } catch { /* ignore */ }
+}
+
+function logFile() {
+  return join(app.getPath('userData'), 'logs', 'downloads.log')
+}
+
+async function log(text) {
+  try {
+    await mkdir(join(app.getPath('userData'), 'logs'), { recursive: true })
+    await appendFile(logFile(), `[${new Date().toISOString()}] ${text}\n`)
+  } catch { /* ignore */ }
+}
+
+/**
+ * Cookies аккаунта из окна GreenTube в формате Netscape для yt-dlp: без них
+ * YouTube часто отвечает «Sign in to confirm you're not a bot».
+ * @param {Electron.Cookie[]} cookies
+ */
+function netscapeCookies(cookies) {
+  const lines = ['# Netscape HTTP Cookie File']
+  for (const c of cookies) {
+    if (!c.domain || /[\t\n\r]/.test(c.name + c.value)) continue
+    const domain = c.hostOnly ? c.domain.replace(/^\./, '') : (c.domain.startsWith('.') ? c.domain : `.${c.domain}`)
+    const expires = c.session || !c.expirationDate ? 0 : Math.floor(c.expirationDate)
+    lines.push([
+      (c.httpOnly ? '#HttpOnly_' : '') + domain,
+      domain.startsWith('.') ? 'TRUE' : 'FALSE',
+      c.path || '/',
+      c.secure ? 'TRUE' : 'FALSE',
+      String(expires),
+      c.name,
+      c.value,
+    ].join('\t'))
+  }
+  return lines.join('\n') + '\n'
+}
 
 /**
  * @typedef DownloadPayload
@@ -86,10 +133,14 @@ function startDownload(payload) {
   activeDownloads.set(key, 0)
   updateProgressBar()
 
+  emitStatus({ key, state: 'started', title })
   runDownload(key, videoId, title, formatArgs)
     .catch((error) => {
       console.error('[GreenTube] download failed', error)
-      notify(tr('Не удалось скачать', 'Download failed'), `${title}\n${shortError(error)}`)
+      log(`FAILED ${videoId} ${key}\n${error instanceof Error ? error.message : String(error)}`)
+      const message = shortError(error)
+      emitStatus({ key, state: 'error', title, message })
+      notify(tr('Не удалось скачать', 'Download failed'), `${title}\n${message}`)
     })
     .finally(() => {
       activeDownloads.delete(key)
@@ -126,14 +177,44 @@ async function runDownload(key, videoId, title, formatArgs) {
   if (ffmpeg) {
     args.push('--ffmpeg-location', ffmpeg)
   }
+
+  // Cookies — во временный файл, доступный только владельцу; удаляем после.
+  let cookiesPath = null
+  try {
+    const cookies = await cookieProvider()
+    if (cookies.length > 0) {
+      const dir = join(app.getPath('userData'), 'tmp')
+      await mkdir(dir, { recursive: true, mode: 0o700 })
+      cookiesPath = join(dir, `cookies-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.txt`)
+      await writeFile(cookiesPath, netscapeCookies(cookies), { mode: 0o600 })
+      args.push('--cookies', cookiesPath)
+    }
+  } catch (error) {
+    console.warn('[GreenTube] cookies export failed', error)
+    cookiesPath = null
+  }
   args.push('--', `https://www.youtube.com/watch?v=${videoId}`)
 
+  log(`START ${videoId} ${key} yt-dlp=${ytDlp} ffmpeg=${ffmpeg ?? '-'} cookies=${cookiesPath ? 'yes' : 'no'}`)
   notify(tr('Скачивание началось', 'Download started'), title)
 
-  const { filePath } = await runYtDlp(ytDlp, args, (percent) => {
-    activeDownloads.set(key, percent)
-    updateProgressBar()
-  })
+  let lastReported = -10
+  let filePath
+  try {
+    ({ filePath } = await runYtDlp(ytDlp, args, (percent) => {
+      activeDownloads.set(key, percent)
+      updateProgressBar()
+      if (percent - lastReported >= 10 || percent >= 100) {
+        lastReported = percent
+        emitStatus({ key, state: 'progress', title, percent })
+      }
+    }))
+  } finally {
+    if (cookiesPath) await rm(cookiesPath, { force: true })
+  }
+
+  log(`DONE ${videoId} ${key} ${filePath ?? ''}`)
+  emitStatus({ key, state: 'done', title, file: filePath ? basename(filePath) : null })
 
   notify(
     tr('Скачано', 'Downloaded'),
@@ -190,7 +271,7 @@ function runYtDlp(ytDlp, args, onProgress) {
       }
     })
 
-    child.on('error', reject)
+    child.on('error', (error) => reject(new Error(`ERROR: ${tr('не удалось запустить yt-dlp', 'could not start yt-dlp')} (${error.code ?? error.message})`)))
     child.on('close', (code) => {
       const tail = stdoutBuffer.trim()
       if (tail.length > 0 && existsSync(tail)) {
@@ -347,4 +428,4 @@ function downloadsFolder() {
   return join(app.getPath('downloads'), 'GreenTube')
 }
 
-module.exports = { startDownload, updateYtDlp, downloadsFolder }
+module.exports = { startDownload, updateYtDlp, downloadsFolder, setStatusListener, setCookieProvider, logFile }

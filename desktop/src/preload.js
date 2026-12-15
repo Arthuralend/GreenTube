@@ -11,6 +11,9 @@ if (init) {
     getSegments: videoId => ipcRenderer.invoke('greentube:segments', videoId),
     getDislikes: videoId => ipcRenderer.invoke('greentube:dislikes', videoId),
     download: payload => ipcRenderer.invoke('greentube:download', payload),
+    onDownloadStatus: (handler) => {
+      ipcRenderer.on('greentube:download-status', (_event, status) => handler(status))
+    },
   })
 
   let injected = false
