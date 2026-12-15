@@ -91,6 +91,22 @@ function toast(text) {
 }
 
 // ---------------------------------------------------------------------------
+// 0. H.264 вместо VP9/AV1: старые Mac декодируют их программно, отсюда рывки
+// ---------------------------------------------------------------------------
+
+if (config.preferH264) {
+  const HEAVY = /vp0?9|vp8|av01|av1/i
+  if (window.MediaSource?.isTypeSupported) {
+    const original = MediaSource.isTypeSupported.bind(MediaSource)
+    MediaSource.isTypeSupported = type => (HEAVY.test(String(type)) ? false : original(type))
+  }
+  const originalCanPlay = HTMLMediaElement.prototype.canPlayType
+  HTMLMediaElement.prototype.canPlayType = function canPlayType(type) {
+    return HEAVY.test(String(type)) ? '' : originalCanPlay.call(this, type)
+  }
+}
+
+// ---------------------------------------------------------------------------
 // 1. Реклама: вырезаем её из ответов YouTube и пропускаем то, что проскочило
 // ---------------------------------------------------------------------------
 
@@ -170,6 +186,21 @@ if (config.adblock) {
       if (video?.paused) video.play().catch(() => {})
     }
   }, 250)
+
+  // Рекламные карточки в ленте прячем целиком (вместо CSS :has(), который
+  // заставляет браузер пересчитывать стили всей страницы при каждом изменении).
+  const AD_CARDS = [
+    ['ytd-rich-item-renderer', 'ytd-ad-slot-renderer'],
+    ['ytd-rich-section-renderer', 'ytd-statement-banner-renderer, ytd-brand-video-shelf-renderer, ytd-ad-slot-renderer'],
+    ['ytd-item-section-renderer', 'ytd-ad-slot-renderer, ytd-promoted-sparkles-web-renderer'],
+  ]
+  setInterval(() => {
+    for (const [card, inner] of AD_CARDS) {
+      for (const node of document.querySelectorAll(`${card}:not(.greentube-ad-hidden) :is(${inner})`)) {
+        node.closest(card)?.classList.add('greentube-ad-hidden')
+      }
+    }
+  }, 1000)
 }
 
 // ---------------------------------------------------------------------------

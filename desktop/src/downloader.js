@@ -12,7 +12,7 @@ const { spawn } = require('node:child_process')
 const { existsSync } = require('node:fs')
 const { chmod, copyFile, mkdir, stat } = require('node:fs/promises')
 const { basename, join } = require('node:path')
-const { app, BrowserWindow, Notification, shell } = require('electron')
+const { app, BaseWindow, Notification, shell } = require('electron')
 
 const VIDEO_ID_REGEX = /^[\w-]{11}$/
 const VIDEO_HEIGHTS = new Set([2160, 1440, 1080, 720, 480, 360])
@@ -298,7 +298,7 @@ function updateProgressBar() {
     }
     progress = Math.max(0.01, Math.min(1, sum / activeDownloads.size / 100))
   }
-  for (const window of BrowserWindow.getAllWindows()) {
+  for (const window of BaseWindow.getAllWindows()) {
     if (!window.isDestroyed()) {
       window.setProgressBar(progress)
     }

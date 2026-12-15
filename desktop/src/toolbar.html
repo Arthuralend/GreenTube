@@ -1,0 +1,51 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #ffffff; --fg: #0f0f0f; --muted: #606060; --hover: rgba(0, 0, 0, .08); --line: rgba(0, 0, 0, .1);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f0f0f; --fg: #f1f1f1; --muted: #aaaaaa; --hover: rgba(255, 255, 255, .12); --line: rgba(255, 255, 255, .1); }
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden;
+    font: 13px/1 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; user-select: none; }
+  body { display: flex; align-items: center; gap: 2px; padding: 0 8px; box-sizing: border-box; border-bottom: 1px solid var(--line); }
+  button { width: 32px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--fg);
+    display: grid; place-items: center; padding: 0; cursor: default; }
+  button:hover:not(:disabled) { background: var(--hover); }
+  button:active:not(:disabled) { transform: scale(.94); }
+  button:disabled { opacity: .3; }
+  svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  #title { flex: 1; min-width: 0; text-align: center; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 12px; }
+  #progress { position: fixed; left: 0; bottom: 0; height: 2px; width: 0; background: #22c55e; transition: width .3s, opacity .3s; opacity: 0; }
+  body.loading #progress { width: 70%; opacity: 1; transition: width 8s cubic-bezier(.1, .7, .3, 1); }
+  #reload .stop, body.loading #reload .refresh { display: none; }
+  body.loading #reload .stop { display: block; }
+</style>
+</head>
+<body>
+  <button id="back" title="Назад (⌘[)" disabled>
+    <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
+  </button>
+  <button id="forward" title="Вперёд (⌘])" disabled>
+    <svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg>
+  </button>
+  <button id="reload" title="Обновить (⌘R)">
+    <svg class="refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+    <svg class="stop" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+  </button>
+  <button id="home" title="Главная (⇧⌘H)">
+    <svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>
+  </button>
+  <div id="title">GreenTube</div>
+  <button id="new-tab" title="Новая вкладка (⌘T)">
+    <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+  </button>
+  <div id="progress"></div>
+  <script src="toolbar.js"></script>
+</body>
+</html>

@@ -12,6 +12,8 @@ const DEFAULTS = {
   sponsorBlockCategories: ['sponsor', 'selfpromo', 'interaction'],
   dislikes: true,
   downloadButton: true,
+  // VP9/AV1 декодируются программно на старых Mac — H.264 идёт аппаратно.
+  preferH264: false,
   windowBounds: null,
 }
 
