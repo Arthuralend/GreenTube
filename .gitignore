@@ -16,3 +16,7 @@ desktop/.work/
 desktop/out/
 *.dmg
 __pycache__/
+desktop/node_modules/
+desktop/dist/
+desktop/bin/
+desktop/.cache/

@@ -4,12 +4,13 @@
 
 <p align="center">YouTube без рекламы, с кнопкой скачивания видео и аудио.<br>
 Для Android — на основе <a href="https://revanced.app/">ReVanced</a>,
-для Mac — на основе <a href="https://freetubeapp.io/">FreeTube</a>.</p>
+для Mac — настоящий YouTube с такими же «патчами».</p>
 
 ---
 
 > **Нужна версия для Mac?** Она описана в [desktop/README.md](desktop/README.md):
-> готовый `.dmg` для Apple Silicon и Intel, скачивание видео и аудио в один клик.
+> настоящий YouTube с вашим аккаунтом, без рекламы, со SponsorBlock, дизлайками
+> и скачиванием видео и аудио; `.dmg` для Apple Silicon и Intel.
 > Ниже — версия для Android.
 
 ## Что умеет
