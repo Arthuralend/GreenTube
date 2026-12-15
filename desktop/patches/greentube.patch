@@ -1,0 +1,550 @@
+diff --git a/_scripts/ebuilder.config.mjs b/_scripts/ebuilder.config.mjs
+index 23ad0e4..902a7a9 100644
+--- a/_scripts/ebuilder.config.mjs
++++ b/_scripts/ebuilder.config.mjs
+@@ -2,8 +2,9 @@ import packageDetails from '../package.json' with { type: 'json' }
+ 
+ /** @type {import('electron-builder').Configuration} */
+ export default {
+-  appId: `io.freetubeapp.${packageDetails.name}`,
+-  copyright: 'Copyleft © 2020-2026',
++  // GreenTube: собственный идентификатор, чтобы не пересекаться с FreeTube
++  appId: 'app.greentube.desktop',
++  copyright: 'Copyleft © 2020-2026 FreeTube contributors, GreenTube',
+   // asar: false,
+   // compression: 'store',
+   productName: packageDetails.productName,
+@@ -12,7 +13,7 @@ export default {
+   },
+   protocols: [
+     {
+-      name: 'FreeTube',
++      name: 'GreenTube',
+       schemes: [
+         'freetube'
+       ]
+@@ -104,7 +105,15 @@ export default {
+   },
+   */
+   mac: {
+-    category: 'public.app-category.utilities',
++    category: 'public.app-category.video',
++    // GreenTube: yt-dlp и ffmpeg для скачивания (кладёт desktop/build-mac.sh)
++    extraResources: [
++      {
++        // eslint-disable-next-line no-template-curly-in-string -- макрос electron-builder
++        from: 'greentube-bin/${arch}',
++        to: 'bin',
++      },
++    ],
+     icon: '_icons/iconMac.icns',
+     target: ['dmg', 'zip', '7z'],
+     type: 'distribution',
+diff --git a/package.json b/package.json
+index 1e15b72..cb48e83 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+-  "name": "freetube",
+-  "productName": "FreeTube",
++  "name": "greentube",
++  "productName": "GreenTube",
+   "description": "A private YouTube client",
+   "version": "0.26.1",
+   "license": "AGPL-3.0-or-later",
+diff --git a/src/constants.js b/src/constants.js
+index 66d215d..85e93c7 100644
+--- a/src/constants.js
++++ b/src/constants.js
+@@ -50,7 +50,10 @@ const IpcChannels = {
+   WRITE_TO_DEFAULT_FOLDER: 'write-to-default-folder',
+ 
+   OPEN_IN_EXTERNAL_PLAYER: 'open-in-external-player',
+-  OPEN_IN_EXTERNAL_PLAYER_RESULT: 'open-in-external-player-result'
++  OPEN_IN_EXTERNAL_PLAYER_RESULT: 'open-in-external-player-result',
++
++  // GreenTube
++  GREENTUBE_DOWNLOAD: 'greentube-download'
+ }
+ 
+ const DBActions = {
+diff --git a/src/main/downloader.js b/src/main/downloader.js
+new file mode 100644
+index 0000000..33a2e08
+--- /dev/null
++++ b/src/main/downloader.js
+@@ -0,0 +1,334 @@
++// GreenTube: скачивание видео и аудио через встроенные yt-dlp и ffmpeg.
++//
++// Бинарники кладёт в приложение сборка GreenTube (папка Resources/bin).
++// yt-dlp при первом использовании копируется в папку данных приложения:
++// там он может сам обновляться (`yt-dlp -U`), не трогая подписанный бандл.
++// Движком JavaScript для yt-dlp служит сам Electron в режиме Node
++// (ELECTRON_RUN_AS_NODE), отдельный Deno/Node не нужен.
++
++import { spawn } from 'node:child_process'
++import { existsSync } from 'node:fs'
++import { chmod, copyFile, mkdir, stat } from 'node:fs/promises'
++import { basename, join } from 'node:path'
++import { app, BrowserWindow, Notification, shell } from 'electron'
++import { isFreeTubeUrl } from './utils'
++
++const VIDEO_ID_REGEX = /^[\w-]{11}$/
++const VIDEO_HEIGHTS = new Set([2160, 1440, 1080, 720, 480, 360])
++const AUDIO_FORMATS = new Set(['mp3', 'm4a'])
++const UPDATE_INTERVAL_MS = 24 * 60 * 60 * 1000
++const PROGRESS_PREFIX = 'GTPROGRESS '
++
++const isRussian = () => app.getLocale().toLowerCase().startsWith('ru')
++const tr = (ru, en) => (isRussian() ? ru : en)
++
++/** @type {Map<string, number>} ключ загрузки → процент */
++const activeDownloads = new Map()
++
++/** @type {Promise<string> | null} */
++let ytDlpReady = null
++
++/**
++ * @typedef DownloadPayload
++ * @property {string} videoId
++ * @property {'video' | 'audio'} kind
++ * @property {number} [maxHeight] для видео: 2160, 1440, 1080, 720, 480 или 360
++ * @property {'mp3' | 'm4a'} [audioFormat] для аудио
++ * @property {string} [title] название для уведомлений
++ */
++
++/**
++ * @param {() => string | undefined} getProxyUrl
++ */
++export function createDownloadHandler(getProxyUrl) {
++  /**
++   * @param {import('electron').IpcMainEvent} event
++   * @param {DownloadPayload} payload
++   */
++  return (event, payload) => {
++    if (!isFreeTubeUrl(event.senderFrame.url) || payload == null || typeof payload !== 'object') {
++      return
++    }
++
++    const { videoId, kind } = payload
++    if (typeof videoId !== 'string' || !VIDEO_ID_REGEX.test(videoId)) {
++      return
++    }
++
++    let formatArgs
++    if (kind === 'video') {
++      const maxHeight = VIDEO_HEIGHTS.has(payload.maxHeight) ? payload.maxHeight : 1080
++      formatArgs = [
++        '-f', 'bv*+ba/b',
++        // Предпочитаем H.264 + AAC: такие MP4 открываются в QuickTime и на iPhone.
++        // Для 1440p/4K у YouTube есть только VP9/AV1 — их играют IINA и VLC.
++        '-S', `res:${maxHeight},vcodec:h264,acodec:aac`,
++        '--merge-output-format', 'mp4',
++      ]
++    } else if (kind === 'audio') {
++      const audioFormat = AUDIO_FORMATS.has(payload.audioFormat) ? payload.audioFormat : 'mp3'
++      formatArgs = [
++        '-f', 'ba/b',
++        '-x', '--audio-format', audioFormat, '--audio-quality', '0',
++        '--embed-thumbnail', '--embed-metadata',
++      ]
++    } else {
++      return
++    }
++
++    const key = `${videoId}:${kind}:${payload.maxHeight ?? payload.audioFormat ?? ''}`
++    if (activeDownloads.has(key)) {
++      return
++    }
++
++    const title = typeof payload.title === 'string' && payload.title.length > 0
++      ? payload.title.slice(0, 120)
++      : videoId
++
++    activeDownloads.set(key, 0)
++    updateProgressBar()
++
++    runDownload(key, videoId, title, formatArgs, getProxyUrl())
++      .catch((error) => {
++        console.error('[GreenTube] download failed', error)
++        notify(tr('Не удалось скачать', 'Download failed'), `${title}\n${shortError(error)}`)
++      })
++      .finally(() => {
++        activeDownloads.delete(key)
++        updateProgressBar()
++      })
++  }
++}
++
++/**
++ * @param {string} key
++ * @param {string} videoId
++ * @param {string} title
++ * @param {string[]} formatArgs
++ * @param {string | undefined} proxyUrl
++ */
++async function runDownload(key, videoId, title, formatArgs, proxyUrl) {
++  const ytDlp = await ensureYtDlp()
++  const outputDir = join(app.getPath('downloads'), 'GreenTube')
++  await mkdir(outputDir, { recursive: true })
++
++  const args = [
++    '--no-playlist',
++    '--newline',
++    '--no-mtime',
++    '--progress',
++    '--progress-template', `download:${PROGRESS_PREFIX}%(progress._percent_str)s`,
++    '--print', 'after_move:filepath',
++    '--js-runtimes', `node:${process.execPath}`,
++    '-P', outputDir,
++    '-o', '%(title).150B [%(id)s].%(ext)s',
++    ...formatArgs,
++  ]
++
++  const ffmpeg = bundledBinary('ffmpeg')
++  if (ffmpeg) {
++    args.push('--ffmpeg-location', ffmpeg)
++  }
++  if (proxyUrl) {
++    args.push('--proxy', proxyUrl)
++  }
++  args.push('--', `https://www.youtube.com/watch?v=${videoId}`)
++
++  notify(tr('Скачивание началось', 'Download started'), title)
++
++  const { filePath } = await runYtDlp(ytDlp, args, (percent) => {
++    activeDownloads.set(key, percent)
++    updateProgressBar()
++  })
++
++  notify(
++    tr('Скачано', 'Downloaded'),
++    filePath ? basename(filePath) : title,
++    filePath ? () => shell.showItemInFolder(filePath) : () => shell.openPath(outputDir)
++  )
++}
++
++/**
++ * @param {string} ytDlp
++ * @param {string[]} args
++ * @param {(percent: number) => void} [onProgress]
++ * @returns {Promise<{ filePath: string | null }>}
++ */
++function runYtDlp(ytDlp, args, onProgress) {
++  return new Promise((resolve, reject) => {
++    const child = spawn(ytDlp, args, {
++      env: {
++        ...process.env,
++        // Даёт yt-dlp запускать Electron как Node.js для решения JS-задач YouTube.
++        ELECTRON_RUN_AS_NODE: '1',
++        PYTHONIOENCODING: 'utf-8',
++      },
++      stdio: ['ignore', 'pipe', 'pipe'],
++    })
++
++    let filePath = null
++    let stdoutBuffer = ''
++    const stderrTail = []
++
++    child.stdout.setEncoding('utf8')
++    child.stdout.on('data', (chunk) => {
++      stdoutBuffer += chunk
++      const lines = stdoutBuffer.split('\n')
++      stdoutBuffer = lines.pop()
++      for (const rawLine of lines) {
++        const line = rawLine.trim()
++        if (line.startsWith(PROGRESS_PREFIX)) {
++          const percent = Number.parseFloat(line.slice(PROGRESS_PREFIX.length))
++          if (Number.isFinite(percent) && onProgress) {
++            onProgress(percent)
++          }
++        } else if (line.length > 0 && existsSync(line)) {
++          filePath = line
++        }
++      }
++    })
++
++    child.stderr.setEncoding('utf8')
++    child.stderr.on('data', (chunk) => {
++      stderrTail.push(chunk)
++      if (stderrTail.length > 20) {
++        stderrTail.shift()
++      }
++    })
++
++    child.on('error', reject)
++    child.on('close', (code) => {
++      const tail = stdoutBuffer.trim()
++      if (tail.length > 0 && existsSync(tail)) {
++        filePath = tail
++      }
++      if (code === 0) {
++        resolve({ filePath })
++      } else {
++        reject(new Error(stderrTail.join('').trim() || `yt-dlp exited with code ${code}`))
++      }
++    })
++  })
++}
++
++/**
++ * Путь к бинарнику из Resources/bin или null (в режиме разработки).
++ * @param {string} name
++ */
++function bundledBinary(name) {
++  if (!app.isPackaged) {
++    return null
++  }
++  const path = join(process.resourcesPath, 'bin', name)
++  return existsSync(path) ? path : null
++}
++
++/**
++ * Копирует встроенный yt-dlp в папку данных и раз в сутки обновляет его.
++ * В режиме разработки используется yt-dlp из PATH.
++ * @returns {Promise<string>}
++ */
++function ensureYtDlp() {
++  if (ytDlpReady === null) {
++    ytDlpReady = prepareYtDlp().catch((error) => {
++      ytDlpReady = null
++      throw error
++    })
++  }
++  return ytDlpReady
++}
++
++async function prepareYtDlp() {
++  const bundled = bundledBinary('yt-dlp')
++  if (bundled === null) {
++    return 'yt-dlp'
++  }
++
++  const binDir = join(app.getPath('userData'), 'bin')
++  const local = join(binDir, 'yt-dlp')
++  await mkdir(binDir, { recursive: true })
++
++  if (!existsSync(local) || await isNewer(bundled, local)) {
++    await copyFile(bundled, local)
++    await chmod(local, 0o755)
++    // Скопированный файл может унаследовать карантин macOS — снимаем его.
++    await runQuiet('xattr', ['-d', 'com.apple.quarantine', local])
++  }
++
++  // yt-dlp часто обновляется под изменения YouTube. Обновляемся не чаще раза в сутки,
++  // ошибки обновления не мешают скачиванию.
++  try {
++    const { mtimeMs } = await stat(local)
++    if (Date.now() - mtimeMs > UPDATE_INTERVAL_MS) {
++      await runQuiet(local, ['-U'])
++      await runQuiet('touch', [local])
++    }
++  } catch (error) {
++    console.warn('[GreenTube] yt-dlp update check failed', error)
++  }
++
++  return local
++}
++
++/**
++ * @param {string} a
++ * @param {string} b
++ */
++async function isNewer(a, b) {
++  const [statA, statB] = await Promise.all([stat(a), stat(b)])
++  return statA.mtimeMs > statB.mtimeMs
++}
++
++/**
++ * @param {string} command
++ * @param {string[]} args
++ * @returns {Promise<void>}
++ */
++function runQuiet(command, args) {
++  return new Promise((resolve) => {
++    const child = spawn(command, args, { stdio: 'ignore' })
++    child.on('error', () => resolve())
++    child.on('close', () => resolve())
++  })
++}
++
++function updateProgressBar() {
++  let progress = -1
++  if (activeDownloads.size > 0) {
++    let sum = 0
++    for (const value of activeDownloads.values()) {
++      sum += value
++    }
++    progress = Math.max(0.01, Math.min(1, sum / activeDownloads.size / 100))
++  }
++  for (const window of BrowserWindow.getAllWindows()) {
++    if (!window.isDestroyed()) {
++      window.setProgressBar(progress)
++    }
++  }
++}
++
++/**
++ * @param {string} title
++ * @param {string} body
++ * @param {() => void} [onClick]
++ */
++function notify(title, body, onClick) {
++  if (!Notification.isSupported()) {
++    return
++  }
++  const notification = new Notification({ title, body, silent: onClick === undefined })
++  if (onClick) {
++    notification.on('click', onClick)
++  }
++  notification.show()
++}
++
++/**
++ * @param {unknown} error
++ */
++function shortError(error) {
++  const message = error instanceof Error ? error.message : String(error)
++  const errorLine = message.split('\n').reverse().find(line => line.includes('ERROR')) ?? message
++  return errorLine.replace(/^ERROR:\s*/, '').slice(0, 200)
++}
+diff --git a/src/main/index.js b/src/main/index.js
+index efc9e22..1d5edb6 100644
+--- a/src/main/index.js
++++ b/src/main/index.js
+@@ -28,6 +28,7 @@ import contextMenu from 'electron-context-menu'
+ 
+ import packageDetails from '../../package.json'
+ import { handleOpenInExternalPlayer } from './externalPlayer'
++import { createDownloadHandler } from './downloader'
+ import { generatePoToken } from './poTokenGenerator'
+ import { isFreeTubeUrl } from './utils'
+ 
+@@ -1102,7 +1103,7 @@ function runApp() {
+           tray = new Tray(icon)
+ 
+           tray.setIgnoreDoubleClickEvents(true)
+-          tray.setToolTip('FreeTube')
++          tray.setToolTip(packageDetails.productName)
+ 
+           trayWindows = [window]
+           createTrayContextMenu()
+@@ -1583,6 +1584,9 @@ function runApp() {
+ 
+   ipcMain.on(IpcChannels.OPEN_IN_EXTERNAL_PLAYER, handleOpenInExternalPlayer)
+ 
++  // GreenTube: скачивание видео и аудио
++  ipcMain.on(IpcChannels.GREENTUBE_DOWNLOAD, createDownloadHandler(() => proxyUrl))
++
+   ipcMain.handle(IpcChannels.GET_REPLACE_HTTP_CACHE, (event) => {
+     if (isFreeTubeUrl(event.senderFrame.url)) {
+       return replaceHttpCache
+diff --git a/src/preload/interface.js b/src/preload/interface.js
+index 0b67d19..6340b07 100644
+--- a/src/preload/interface.js
++++ b/src/preload/interface.js
+@@ -155,6 +155,14 @@ export default {
+     ipcRenderer.send(IpcChannels.RELAUNCH_REQUEST)
+   },
+ 
++  /**
++   * GreenTube: скачать видео или аудио встроенным yt-dlp.
++   * @param {import('../main/downloader').DownloadPayload} payload
++   */
++  downloadVideo: (payload) => {
++    ipcRenderer.send(IpcChannels.GREENTUBE_DOWNLOAD, payload)
++  },
++
+   /**
+    * @param {import('../main/externalPlayer').ExternalPlayerPayload} payload
+    */
+diff --git a/src/renderer/components/WatchVideoInfo/WatchVideoInfo.vue b/src/renderer/components/WatchVideoInfo/WatchVideoInfo.vue
+index 2caf392..6b2b8aa 100644
+--- a/src/renderer/components/WatchVideoInfo/WatchVideoInfo.vue
++++ b/src/renderer/components/WatchVideoInfo/WatchVideoInfo.vue
+@@ -125,6 +125,14 @@
+             theme="secondary"
+             @click="handleExternalPlayer"
+           />
++          <FtIconButton
++            v-if="USING_ELECTRON && !isUpcoming && !isLive"
++            :title="t('GreenTube.Download')"
++            :icon="['fas', 'download']"
++            theme="secondary"
++            :dropdown-options="downloadOptions"
++            @click="handleDownload"
++          />
+           <FtIconButton
+             v-if="!isUpcoming"
+             :title="t('Change Format.Change Media Formats')"
+@@ -327,6 +335,43 @@ const publishedString = computed(() => {
+   }
+ })
+ 
++// GreenTube: скачивание видео и аудио
++const downloadOptions = computed(() => [
++  ...[
++    ['2160', '2160p (4K)'],
++    ['1440', '1440p'],
++    ['1080', '1080p'],
++    ['720', '720p'],
++    ['480', '480p'],
++  ].map(([height, quality]) => ({
++    label: t('GreenTube.Video', { quality }),
++    value: `video:${height}`
++  })),
++  { type: 'divider' },
++  { label: t('GreenTube.Audio', { format: 'MP3' }), value: 'audio:mp3' },
++  { label: t('GreenTube.Audio', { format: 'M4A' }), value: 'audio:m4a' },
++])
++
++/**
++ * @param {string} value
++ */
++function handleDownload(value) {
++  if (typeof value !== 'string' || !process.env.IS_ELECTRON) {
++    return
++  }
++
++  const [kind, option] = value.split(':')
++  const payload = { videoId: props.id, kind, title: props.title }
++  if (kind === 'video') {
++    payload.maxHeight = Number(option)
++  } else {
++    payload.audioFormat = option
++  }
++
++  window.ftElectron.downloadVideo(payload)
++  showToast(t('GreenTube.Download started'))
++}
++
+ const formatTypeOptions = computed(() => [
+   {
+     label: t('Change Format.Use Dash Formats'),
+diff --git a/static/locales/en-US.yaml b/static/locales/en-US.yaml
+index 1c30be7..0964c68 100644
+--- a/static/locales/en-US.yaml
++++ b/static/locales/en-US.yaml
+@@ -1259,3 +1259,8 @@ KeyboardShortcutPrompt:
+   End: Seek to the end of the video
+   Skip to Next Video: Skip to the next video in a playlist or next recommended video
+   Skip to Previous Video: Skip to the previous video in a playlist
++GreenTube:
++  Download: Download
++  Video: Video {quality} (MP4)
++  Audio: Audio only ({format})
++  Download started: Downloading… The file will appear in Downloads/GreenTube
+diff --git a/static/locales/ru.yaml b/static/locales/ru.yaml
+index 9863801..a5ced25 100644
+--- a/static/locales/ru.yaml
++++ b/static/locales/ru.yaml
+@@ -1165,3 +1165,8 @@ Screenshot Clipboard Success: Скриншот сохранён в буфер о
+ Screenshot Clipboard Error: Не удалось скопировать скриншот в буфер обмена
+ SponsorBlock Disabled on Channel: SponsorBlock отключён для канала {channel}
+ SponsorBlock Enabled on Channel: SponsorBlock включён для канала {channel}
++GreenTube:
++  Download: Скачать
++  Video: Видео {quality} (MP4)
++  Audio: Только звук ({format})
++  Download started: Скачивание началось — файл появится в «Загрузки/GreenTube»

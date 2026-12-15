@@ -2,10 +2,15 @@
 
 <h1 align="center">GreenTube</h1>
 
-<p align="center">YouTube для Android без рекламы, с кнопкой скачивания видео и аудио.<br>
-Собирается на основе <a href="https://revanced.app/">ReVanced</a>.</p>
+<p align="center">YouTube без рекламы, с кнопкой скачивания видео и аудио.<br>
+Для Android — на основе <a href="https://revanced.app/">ReVanced</a>,
+для Mac — на основе <a href="https://freetubeapp.io/">FreeTube</a>.</p>
 
 ---
+
+> **Нужна версия для Mac?** Она описана в [desktop/README.md](desktop/README.md):
+> готовый `.dmg` для Apple Silicon и Intel, скачивание видео и аудио в один клик.
+> Ниже — версия для Android.
 
 ## Что умеет
 
@@ -39,7 +44,7 @@ YouTube.apk ──► revanced-cli + patches.rvp ──► GreenTube.apk
 ## Что понадобится
 
 - Компьютер с Linux, macOS или Windows (через WSL/Git Bash), **Java 17+** и `curl`
-  (для Mac — см. раздел [«Сборка на Mac»](#сборка-на-mac)).
+  (на Mac — см. раздел [«Сборка APK на Mac»](#сборка-apk-на-mac)).
 - Телефон на Android 8+.
 
 ## Сборка
@@ -72,10 +77,10 @@ YouTube.apk ──► revanced-cli + patches.rvp ──► GreenTube.apk
 > Если ключ потеряется, следующую версию GreenTube нельзя будет поставить поверх —
 > придётся удалять старую вместе с настройками.
 
-### Сборка на Mac
+### Сборка APK на Mac
 
-GreenTube — приложение для **Android**; версии для самого macOS нет (ReVanced
-патчит только Android-приложения). Но собрать APK на Mac можно:
+Этот раздел — про сборку **Android**-версии на компьютере Mac. Версия, которая
+работает на самом Mac, описана в [desktop/README.md](desktop/README.md).
 
 ```bash
 brew install --cask temurin
@@ -92,10 +97,6 @@ git clone https://github.com/arthuralend/greentube.git && cd greentube
 Дальше всё как выше: `./build.sh ~/Downloads/youtube.apk`, готовый файл —
 в `out/`. Перекиньте его на телефон (AirDrop не подойдёт — через Telegram,
 облако, кабель или `adb install`). Встроенный в macOS bash 3.2 подходит.
-
-Смотреть YouTube без рекламы на самом Mac можно иначе: [FreeTube](https://freetubeapp.io)
-(открытый клиент YouTube без рекламы, со скачиванием) или браузер с uBlock Origin;
-скачивать из терминала — `yt-dlp` (`brew install yt-dlp`).
 
 ### Где взять патчи, если скачивание не работает
 

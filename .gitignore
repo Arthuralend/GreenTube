@@ -10,3 +10,9 @@ out/
 # Ключ подписи — секрет, не коммитить
 keystore/
 *.keystore
+
+# Сборка для macOS
+desktop/.work/
+desktop/out/
+*.dmg
+__pycache__/
