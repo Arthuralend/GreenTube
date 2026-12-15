@@ -5,6 +5,11 @@ name: Build GreenTube for Mac
 # или автоматически при публикации тега вида mac-v1.0.0 (тогда .dmg прикрепляются к релизу).
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "Машина GitHub для сборки (если macos-latest долго в очереди — попробуйте macos-15-intel)"
+        required: false
+        default: macos-latest
   push:
     tags:
       - "mac-v*"
@@ -14,7 +19,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
 
