@@ -82,8 +82,10 @@ async function offerLogin() {
   loginDialogOpen = true
   try {
     const tab = focusedTab()
+    // Лист, прикреплённый к окну: не блокирует приложение, как отдельное окно.
+    const show = options => (tab && !tab.win.isDestroyed() ? dialog.showMessageBox(tab.win, options) : dialog.showMessageBox(options))
     if (await isSignedIn()) {
-      await dialog.showMessageBox({
+      await show({
         type: 'warning',
         message: tr('YouTube не дал скачать видео', 'YouTube refused the download'),
         detail: tr(
@@ -93,7 +95,7 @@ async function offerLogin() {
       })
       return
     }
-    const { response } = await dialog.showMessageBox({
+    const { response } = await show({
       type: 'info',
       buttons: [tr('Войти', 'Sign in'), tr('Не сейчас', 'Not now')],
       defaultId: 0,
@@ -754,11 +756,11 @@ if (!app.requestSingleInstanceLock()) {
     nativeTheme.themeSource = 'system'
     // Ход скачивания — во все вкладки YouTube (страница показывает всплывашку).
     setStatusListener((status) => {
-      if (status.state === 'error' && status.needsLogin) offerLogin()
       for (const tab of tabs) {
         const wc = tab.view.webContents
         if (!wc.isDestroyed() && isYouTubeUrl(wc.getURL())) wc.send('greentube:download-status', status)
       }
+      if (status.state === 'error' && status.needsLogin) setTimeout(offerLogin, 300)
     })
     // Cookies аккаунта для yt-dlp — только YouTube и Google.
     setCookieProvider(async () => {

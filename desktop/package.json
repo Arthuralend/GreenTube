@@ -1,7 +1,7 @@
 {
   "name": "greentube",
   "productName": "GreenTube",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "YouTube для Mac без рекламы: SponsorBlock, дизлайки и скачивание видео и аудио",
   "main": "src/main.js",
   "private": true,
