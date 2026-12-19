@@ -94,7 +94,10 @@ arch_flags=()
 for arch in $ARCHES; do arch_flags+=("--$arch"); done
 log "Собираю GreenTube ($ARCHES)"
 rm -rf dist
-npx electron-builder --mac dmg "${arch_flags[@]}" --publish never
+# GREENTUBE_TARGET=dir — только .app без .dmg (для проверок в CI).
+target="${GREENTUBE_TARGET:-dmg}"
+npx electron-builder --mac "$target" "${arch_flags[@]}" --publish never
+[[ "$target" == dmg ]] || exit 0
 
 version="$(node -p 'require("./package.json").version')"
 for arch in $ARCHES; do

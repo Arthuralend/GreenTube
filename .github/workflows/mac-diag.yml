@@ -1,0 +1,42 @@
+name: Diagnose GreenTube on Mac
+
+# Собирает GreenTube (.app) и проверяет на настоящем YouTube: поиск, переходы, скачивание.
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Машина GitHub (macos-15 — Apple Silicon, macos-15-intel — Intel)"
+        required: false
+        default: macos-15
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ${{ inputs.runner || 'macos-15' }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Собрать .app
+        env:
+          GREENTUBE_TARGET: dir
+        run: ./desktop/build-mac.sh "$([[ "$(uname -m)" == arm64 ]] && echo arm64 || echo x64)"
+      - name: Диагностика
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: |
+          mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm i playwright@1 >/dev/null
+          app="$(ls -d "$GITHUB_WORKSPACE"/desktop/dist/mac*/GreenTube.app | head -1)"
+          NODE_PATH=/tmp/pw/node_modules node "$GITHUB_WORKSPACE/desktop/test/diag-mac.js" "$app" "$GITHUB_WORKSPACE/diag"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diag
+          path: diag
+          retention-days: 7
