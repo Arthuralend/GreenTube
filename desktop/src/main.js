@@ -70,6 +70,51 @@ function normalizeUrl(url) {
   return url
 }
 
+async function isSignedIn() {
+  const cookies = await session.defaultSession.cookies.get({ domain: 'youtube.com' })
+  return cookies.some(c => c.name === 'SAPISID' || c.name === '__Secure-3PAPISID')
+}
+
+let loginDialogOpen = false
+/** YouTube требует вход для скачивания: предлагаем войти (или объясняем, что делать). */
+async function offerLogin() {
+  if (loginDialogOpen) return
+  loginDialogOpen = true
+  try {
+    const tab = focusedTab()
+    if (await isSignedIn()) {
+      await dialog.showMessageBox({
+        type: 'warning',
+        message: tr('YouTube не дал скачать видео', 'YouTube refused the download'),
+        detail: tr(
+          'Вы вошли в аккаунт, но YouTube всё равно попросил подтвердить, что вы не робот. Откройте любое видео в GreenTube, подождите немного и попробуйте снова. Если не поможет — меню GreenTube → Обновить yt-dlp.',
+          'You are signed in, but YouTube still asked to confirm you are not a bot. Play any video in GreenTube for a bit and try again. If that does not help, use GreenTube → Update yt-dlp.'
+        ),
+      })
+      return
+    }
+    const { response } = await dialog.showMessageBox({
+      type: 'info',
+      buttons: [tr('Войти', 'Sign in'), tr('Не сейчас', 'Not now')],
+      defaultId: 0,
+      cancelId: 1,
+      message: tr('Чтобы скачивать, войдите в аккаунт YouTube', 'Sign in to YouTube to download'),
+      detail: tr(
+        'YouTube отдаёт видео для скачивания только вошедшим пользователям. Войдите один раз в GreenTube — после этого кнопка «Скачать» будет работать.',
+        'YouTube only lets signed-in users download. Sign in once in GreenTube and the Download button will work.'
+      ),
+    })
+    if (response === 0 && tab) {
+      const next = tab.view.webContents.getURL()
+      const back = isYouTubeUrl(next) ? new URL(next).pathname + new URL(next).search : '/'
+      tab.view.webContents.loadURL('https://accounts.google.com/ServiceLogin?service=youtube&continue=' +
+        encodeURIComponent(`https://www.youtube.com/signin?action_handle_signin=true&next=${encodeURIComponent(back)}`))
+    }
+  } finally {
+    loginDialogOpen = false
+  }
+}
+
 /** ID видео из ссылки YouTube (watch?v=, youtu.be/, /shorts/, /live/) или null. */
 function videoIdFromUrl(url) {
   try {
@@ -709,6 +754,7 @@ if (!app.requestSingleInstanceLock()) {
     nativeTheme.themeSource = 'system'
     // Ход скачивания — во все вкладки YouTube (страница показывает всплывашку).
     setStatusListener((status) => {
+      if (status.state === 'error' && status.needsLogin) offerLogin()
       for (const tab of tabs) {
         const wc = tab.view.webContents
         if (!wc.isDestroyed() && isYouTubeUrl(wc.getURL())) wc.send('greentube:download-status', status)

@@ -74,7 +74,8 @@ const run = (cmd, args, env = {}) => {
       const titles = [...document.querySelectorAll('ytd-search ytd-video-renderer #video-title, ytd-search yt-lockup-view-model h3, ytd-browse ytd-rich-item-renderer #video-title, ytd-browse yt-lockup-view-model h3')]
         .filter(n => n.offsetParent !== null).slice(0, 2).map(n => n.textContent.trim().slice(0, 40))
       const active = document.querySelector('ytd-page-manager > :not([hidden])')?.tagName
-      return `${location.pathname}${location.search} box="${document.querySelector('input[name=search_query], yt-searchbox input')?.value}" page=${active} origin=${performance.timeOrigin} spinner=${!!document.querySelector('yt-page-navigation-progress:not([hidden])')} n=${document.querySelectorAll('ytd-search ytd-video-renderer, ytd-search yt-lockup-view-model').length} ${JSON.stringify(titles)}`
+      const hidden = document.querySelectorAll('.greentube-ad-hidden').length
+      return `hidden=${hidden} ${location.pathname}${location.search} box="${document.querySelector('input[name=search_query], yt-searchbox input')?.value}" page=${active} origin=${performance.timeOrigin} spinner=${!!document.querySelector('yt-page-navigation-progress:not([hidden])')} n=${document.querySelectorAll('ytd-search ytd-video-renderer, ytd-search yt-lockup-view-model').length} ${JSON.stringify(titles)}`
     }).catch(e => 'ERR ' + e.message)
     const watchScreen = async (label, ms) => {
       let last = ''

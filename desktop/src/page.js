@@ -194,12 +194,14 @@ if (config.adblock) {
     }
   }, 250)
 
+  // Только карточки, которые целиком состоят из рекламы. Секции результатов поиска
+  // (ytd-item-section-renderer) не трогаем: в них вместе с рекламой лежат обычные
+  // ролики — сама реклама в них скрыта через CSS.
   // Рекламные карточки в ленте прячем целиком (вместо CSS :has(), который
   // заставляет браузер пересчитывать стили всей страницы при каждом изменении).
   const AD_CARDS = [
     ['ytd-rich-item-renderer', 'ytd-ad-slot-renderer'],
     ['ytd-rich-section-renderer', 'ytd-statement-banner-renderer, ytd-brand-video-shelf-renderer, ytd-ad-slot-renderer'],
-    ['ytd-item-section-renderer', 'ytd-ad-slot-renderer, ytd-promoted-sparkles-web-renderer'],
   ]
   setInterval(() => {
     for (const [card, inner] of AD_CARDS) {

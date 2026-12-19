@@ -138,8 +138,13 @@ function startDownload(payload) {
     .catch((error) => {
       console.error('[GreenTube] download failed', error)
       log(`FAILED ${videoId} ${key}\n${error instanceof Error ? error.message : String(error)}`)
-      const message = shortError(error)
-      emitStatus({ key, state: 'error', title, message })
+      const raw = error instanceof Error ? error.message : String(error)
+      // YouTube не отдаёт видео «анонимному» yt-dlp — нужен вход в аккаунт.
+      const needsLogin = /confirm you.?re not a bot|LOGIN_REQUIRED|Sign in to confirm|cookies-from-browser/i.test(raw)
+      const message = needsLogin
+        ? tr('YouTube просит войти в аккаунт', 'YouTube asks you to sign in')
+        : shortError(error)
+      emitStatus({ key, state: 'error', title, message, needsLogin })
       notify(tr('Не удалось скачать', 'Download failed'), `${title}\n${message}`)
     })
     .finally(() => {
