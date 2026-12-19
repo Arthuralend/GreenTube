@@ -70,9 +70,42 @@ const run = (cmd, args, env = {}) => {
     await page.keyboard.type('lofi hip hop', { delay: 180 })
     await sleep(1500)
     await page.screenshot({ path: path.join(out, '2-typed.png') })
+    const sample = () => page.evaluate(() => {
+      const titles = [...document.querySelectorAll('ytd-search ytd-video-renderer #video-title, ytd-search yt-lockup-view-model h3, ytd-browse ytd-rich-item-renderer #video-title, ytd-browse yt-lockup-view-model h3')]
+        .filter(n => n.offsetParent !== null).slice(0, 2).map(n => n.textContent.trim().slice(0, 40))
+      const active = document.querySelector('ytd-page-manager > :not([hidden])')?.tagName
+      return `${location.pathname}${location.search} box="${document.querySelector('input[name=search_query], yt-searchbox input')?.value}" page=${active} origin=${performance.timeOrigin} spinner=${!!document.querySelector('yt-page-navigation-progress:not([hidden])')} n=${document.querySelectorAll('ytd-search ytd-video-renderer, ytd-search yt-lockup-view-model').length} ${JSON.stringify(titles)}`
+    }).catch(e => 'ERR ' + e.message)
+    const watchScreen = async (label, ms) => {
+      let last = ''
+      const t0 = Date.now()
+      while (Date.now() - t0 < ms) {
+        const s = await sample()
+        if (s !== last) { console.log(`[${label} +${Date.now() - t0}ms] ${s}`); last = s }
+        await sleep(250)
+      }
+    }
     await page.keyboard.press('Enter')
-    for (let i = 0; i < 6; i++) { await sleep(1500); await page.screenshot({ path: path.join(out, `3-after-enter-${i}.png`) }); console.log(`t+${(i + 1) * 1.5}s url`, page.url()) }
-    await navDump('search')
+    await watchScreen('enter-1', 9000)
+    await page.screenshot({ path: path.join(out, '3-results.png') })
+    await navDump('search 1')
+    // Второй поиск со страницы результатов (по-русски, как у пользователя).
+    await box.click({ timeout: 5000 }).catch(() => {})
+    await page.keyboard.press('Meta+A')
+    await page.keyboard.type('котики смешные', { delay: 150 })
+    await sleep(800)
+    await page.keyboard.press('Enter')
+    await watchScreen('enter-2', 9000)
+    await navDump('search 2')
+    // Третий — выбор подсказки стрелкой.
+    await box.click({ timeout: 5000 }).catch(() => {})
+    await page.keyboard.press('Meta+A')
+    await page.keyboard.type('музыка', { delay: 150 })
+    await sleep(1500)
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    await watchScreen('enter-3', 9000)
+    await navDump('search 3')
 
     section('download')
     await page.goto('https://www.youtube.com/watch?v=jNQXAC9IVRw').catch(e => console.log('goto', e.message))
