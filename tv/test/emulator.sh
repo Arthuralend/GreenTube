@@ -7,6 +7,11 @@ pkg=app.greentube.tv.debug
 failed=0
 node "$here/server.js" "$2" 8099 & trap 'kill %1' EXIT
 
+why() { # кто и когда закрывал приложение
+  echo "--- события приложения"
+  adb logcat -d -b events,system,main | grep -E "$pkg|ActivityTaskManager: START|lowmemorykiller|WebViewUpdate|webview.*(update|chang)" \
+    | grep -E "am_proc|am_kill|wm_finish|wm_(on_)?(pause|stop|destroy|resume|restart)|Killing|Force stopping|START|lowmemory|WebView|has died|wm_task" | tail -60 | cut -c1-260
+}
 key() { adb shell input keyevent "$@"; sleep 1; }
 shot() { adb exec-out screencap -p > "/tmp/$1.png" && ffmpeg -loglevel error -y -i "/tmp/$1.png" -vf scale=960:-1 -q:v 7 "/tmp/$1.jpg" && echo "IMG $1 $(base64 -w0 "/tmp/$1.jpg")"; }
 expect() { # описание, шаблон, секунд
@@ -29,7 +34,7 @@ top="$(adb shell dumpsys activity activities | grep -E "topResumedActivity" || t
 if [[ "$top" == *"$pkg"* ]]; then echo "OK   «Назад» не закрывает приложение"; else
   echo "FAIL «Назад» закрыл приложение; на экране: $top"
   shot fail
-  adb logcat -d -b main,system,events,crash | grep -iE "greentube|wm_|am_focus|am_kill|am_proc|anr" | tail -70
+  why
   exit 1
 fi
 shot 1-home
@@ -55,4 +60,5 @@ key DPAD_CENTER; sleep 4; shot 6-player
 adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity"
 key BACK; key BACK; key BACK; key MENU; for _ in 1 2 3 4 5; do key DPAD_DOWN; done; shot 7-panel-bottom
 if adb logcat -d -b crash | grep -q "$pkg"; then echo "FAIL приложение падало"; adb logcat -d -b crash | tail -40; failed=1; fi
+[[ $failed == 0 ]] || why
 exit $failed
