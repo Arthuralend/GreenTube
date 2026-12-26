@@ -24,6 +24,7 @@ adb logcat -c
 adb shell am start -W -n "$pkg/app.greentube.tv.MainActivity" --es testServer http://10.0.2.2:8099
 expect "страница открылась" '"type":"ready"' 60
 key DPAD_RIGHT; key DPAD_CENTER; key BACK
+if adb shell dumpsys activity activities | grep -E "topResumedActivity" | grep -q "$pkg"; then echo "OK   «Назад» не закрывает приложение"; else echo "FAIL «Назад» закрыл приложение"; exit 1; fi
 shot 1-home
 
 adb shell am start -a android.intent.action.VIEW -d https://youtu.be/abcdefghijk "$pkg/app.greentube.tv.MainActivity"

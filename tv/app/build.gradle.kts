@@ -51,6 +51,8 @@ android {
     packaging {
         // yt-dlp, Python и ffmpeg запускаются как программы, поэтому должны быть распакованы.
         jniLibs.useLegacyPackaging = true
+        // Универсальный APK иначе включил бы и x86, которого в телевизорах нет.
+        if (!project.hasProperty("emulator")) jniLibs.excludes += listOf("lib/x86/**", "lib/x86_64/**")
     }
     buildFeatures.buildConfig = true
     compileOptions {

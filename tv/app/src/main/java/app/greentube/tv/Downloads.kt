@@ -43,7 +43,7 @@ object Downloads {
     val listeners = CopyOnWriteArrayList<(Event) -> Unit>()
 
     /** Откуда качать; в отладочной сборке тест подставляет свою страницу. */
-    var watchUrl = "https://www.youtube.com/watch?v="
+    var watchUrl = if (BuildConfig.DEBUG) "" else "https://www.youtube.com/watch?v="
 
     private const val TAG = "GreenTube"
     private const val UPDATE_INTERVAL = 24 * 60 * 60 * 1000L

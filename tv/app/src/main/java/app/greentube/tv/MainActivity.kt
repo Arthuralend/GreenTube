@@ -64,8 +64,11 @@ class MainActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         settings = Settings(this)
-        if (BuildConfig.DEBUG) useTestServer(intent)
         buildViews()
+        if (BuildConfig.DEBUG && !useTestServer(intent)) {
+            showCover("Отладочная сборка работает только с тестовой страницей (testServer).")
+            return
+        }
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) ||
             !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
         ) {
@@ -80,13 +83,19 @@ class MainActivity : Activity() {
         Downloads.listeners += onDownload
     }
 
-    /** Только отладочная сборка: тест открывает свою страницу вместо YouTube. */
-    private fun useTestServer(intent: Intent) {
-        val server = intent.getStringExtra("testServer") ?: return
+    /**
+     * Отладочная сборка открывает только страницу теста и никогда — настоящий YouTube.
+     * Адрес запоминаем: систему могут попросить открыть приложение заново по ссылке.
+     */
+    private fun useTestServer(intent: Intent): Boolean {
+        val prefs = getSharedPreferences("test", MODE_PRIVATE)
+        intent.getStringExtra("testServer")?.let { prefs.edit().putString("server", it).commit() }
+        val server = prefs.getString("server", null) ?: return false
         homeUrl = "$server/tv"
         Api.sponsorBlock = server
         Api.dislikes = server
         Downloads.watchUrl = "$server/watch?v="
+        return true
     }
 
     // --- Экран --------------------------------------------------------------------
@@ -191,6 +200,10 @@ class MainActivity : Activity() {
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (request.isForMainFrame) onOffline()
             }
+
+            // По умолчанию необработанный Escape превращается в «Назад» и закрывает приложение.
+            // Выходом управляет сам YouTube (или пункт «Выйти» в панели).
+            override fun onUnhandledKeyEvent(view: WebView, event: KeyEvent) = Unit
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 // Странице не хватило памяти: открываем заново, а не падаем.
