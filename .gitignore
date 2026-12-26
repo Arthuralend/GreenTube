@@ -20,3 +20,11 @@ desktop/node_modules/
 desktop/dist/
 desktop/bin/
 desktop/.cache/
+
+# Android TV
+tv/.gradle/
+tv/.kotlin/
+tv/build/
+tv/app/build/
+tv/local.properties
+tv/out/

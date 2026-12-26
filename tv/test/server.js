@@ -1,0 +1,56 @@
+'use strict'
+// Заглушка вместо youtube.com/tv, SponsorBlock и Return YouTube Dislike для тестов.
+// Использование: node server.js <clip.webm> [порт]
+const http = require('node:http')
+const fs = require('node:fs')
+
+const clip = fs.readFileSync(process.argv[2])
+const FEED = JSON.stringify({ contents: { sectionListRenderer: { contents: [
+  { adSlotRenderer: { id: 'big-ad' } },
+  { shelfRenderer: { title: 'only ads', content: { horizontalListRenderer: { items: [{ adSlotRenderer: {} }] } } } },
+  { shelfRenderer: { title: 'videos', content: { horizontalListRenderer: { items: [{ tileRenderer: 1 }, { adSlotRenderer: {} }, { tileRenderer: 2 }] } } } },
+] } } })
+
+const TV = `<!doctype html><html><head><title>YouTube TV</title><style>
+body{margin:0;background:#0f0f0f;color:#fff;font:40px sans-serif}#log{padding:40px}video{position:fixed;inset:0;width:100%;height:100%;background:#000}
+</style></head><body><div id="log"></div><div id="root"></div><script>
+var inlineOk
+window.ytInitialPlayerResponse = { adPlacements: [1], videoDetails: { title: 'x' } }
+window.keys = []
+addEventListener('keydown', e => { keys.push(e.keyCode); draw() })
+for (let i = 0; i < 80; i++) document.getElementById('root').appendChild(document.createElement('i'))
+function draw() { document.getElementById('log').textContent = 'keys ' + keys.slice(-8).join(' ') + ' | ' + innerWidth + 'x' + innerHeight + ' | ' + location.hash }
+function route() {
+  document.querySelector('.html5-video-player')?.remove()
+  const m = /v=([\\w-]{11})/.exec(location.hash)
+  if (m) {
+    const p = document.createElement('div'); p.className = 'html5-video-player'
+    p.getVideoData = () => ({ video_id: m[1], title: 'Тестовое видео' })
+    const v = document.createElement('video'); v.src = '/clip.webm'; v.muted = true; v.autoplay = true
+    p.append(v); document.body.append(p)
+  }
+  draw()
+}
+addEventListener('hashchange', route); route()
+fetch('/feed').then(r => r.json()).then(j => { window.feedJson = j })
+fetch('/feed').then(r => r.text()).then(t => { window.feedText = JSON.parse(t) })
+</script></body></html>`
+
+http.createServer((req, res) => {
+  const { pathname, searchParams } = new URL(req.url, 'http://x')
+  const send = (type, body) => { res.setHeader('content-type', type); res.end(body) }
+  if (pathname === '/tv') return send('text/html; charset=utf-8', TV)
+  if (pathname === '/watch') return send('text/html; charset=utf-8', `<!doctype html><title>Clip ${searchParams.get('v')}</title><video src="/clip.webm"></video>`)
+  if (pathname === '/feed') return send('application/json', FEED)
+  if (pathname === '/votes') return send('application/json', JSON.stringify({ likes: 1234567, dislikes: 12345 }))
+  if (pathname.startsWith('/api/skipSegments/')) return send('application/json', JSON.stringify([{ videoID: 'abcdefghijk', segments: [{ segment: [5, 20], category: 'sponsor', actionType: 'skip' }] }]))
+  if (pathname === '/clip.webm') {
+    res.setHeader('accept-ranges', 'bytes'); res.setHeader('content-type', 'video/webm')
+    const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range || '')
+    if (!m) { res.setHeader('content-length', clip.length); return res.end(req.method === 'HEAD' ? undefined : clip) }
+    const from = +m[1]; const to = m[2] ? +m[2] : clip.length - 1
+    res.statusCode = 206; res.setHeader('content-range', `bytes ${from}-${to}/${clip.length}`); res.setHeader('content-length', to - from + 1)
+    return res.end(clip.subarray(from, to + 1))
+  }
+  res.statusCode = 404; res.end()
+}).listen(Number(process.argv[3] || 0), function () { console.log(this.address().port) })

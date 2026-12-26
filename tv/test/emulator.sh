@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Проверка GreenTube TV на эмуляторе Android TV со страницей-заглушкой (без YouTube).
+# Использование: test/emulator.sh <app-debug.apk> <clip.webm>
+set -uo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+pkg=app.greentube.tv.debug
+failed=0
+node "$here/server.js" "$2" 8099 & trap 'kill %1' EXIT
+
+key() { adb shell input keyevent "$@"; sleep 1; }
+shot() { adb exec-out screencap -p > "/tmp/$1.png" && ffmpeg -loglevel error -y -i "/tmp/$1.png" -vf scale=960:-1 -q:v 7 "/tmp/$1.jpg" && echo "IMG $1 $(base64 -w0 "/tmp/$1.jpg")"; }
+expect() { # описание, шаблон, секунд
+  for _ in $(seq "${3:-10}"); do
+    if adb logcat -d -s GreenTubeTest | grep -qE "$2"; then echo "OK   $1"; return; fi
+    sleep 1
+  done
+  echo "FAIL $1 (нет: $2)"; failed=1
+}
+
+adb install -r -g "$1"
+adb shell cmd locale set-app-locales "$pkg" --user current --locales ru || true
+adb shell dumpsys webviewupdate | grep -i "current webview" || true
+adb logcat -c
+adb shell am start -W -n "$pkg/app.greentube.tv.MainActivity" --es testServer http://10.0.2.2:8099
+expect "страница открылась" '"type":"ready"' 60
+key DPAD_RIGHT; key DPAD_CENTER; key BACK
+shot 1-home
+
+adb shell am start -a android.intent.action.VIEW -d https://youtu.be/abcdefghijk "$pkg/app.greentube.tv.MainActivity"
+expect "ссылка открыла видео" '"videoId":"abcdefghijk","title":"Тестовое видео","playing":true' 20
+expect "SponsorBlock пропустил вставку" 'toast: (Пропущено|Skipped)' 15
+key MEDIA_FAST_FORWARD
+expect "перемотка с пульта" 'toast: 0:[0-9]+ / 1:00' 5
+shot 2-watch
+
+key --longpress DPAD_CENTER
+expect "удержание OK открыло панель" 'panel open: Тестовое видео' 5
+sleep 2; shot 3-panel
+key DPAD_CENTER; shot 4-download-menu
+key DPAD_CENTER
+expect "видео скачалось" 'toast: (Скачано|Downloaded)' 150
+adb logcat -d -s GreenTube GreenTubeTest | grep -iE "toast|fail|error" | tail -20
+adb shell ls -la "/sdcard/Android/data/$pkg/files/Movies"
+
+key MENU; key DPAD_DOWN; key DPAD_DOWN; key DPAD_CENTER; sleep 2; shot 5-downloads
+key DPAD_CENTER; sleep 4; shot 6-player
+adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity"
+key BACK; key BACK; key BACK; key MENU; for _ in 1 2 3 4 5; do key DPAD_DOWN; done; shot 7-panel-bottom
+if adb logcat -d -b crash | grep -q "$pkg"; then echo "FAIL приложение падало"; adb logcat -d -b crash | tail -40; failed=1; fi
+exit $failed

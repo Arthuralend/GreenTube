@@ -1,0 +1,62 @@
+'use strict'
+// Проверка assets/page.js в обычном Chromium: реклама, SponsorBlock, команды пульта.
+// Использование: node page-test.js <clip.webm>
+const { chromium } = require('playwright')
+const { spawn } = require('node:child_process')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const source = fs.readFileSync(path.join(__dirname, '../app/src/main/assets/page.js'), 'utf8')
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+
+;(async () => {
+  const server = spawn('node', [path.join(__dirname, 'server.js'), process.argv[2]])
+  const port = await new Promise(r => server.stdout.once('data', d => r(String(d).trim())))
+  const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] })
+  try {
+    const page = await browser.newPage({ viewport: { width: 960, height: 540 } })
+    page.on('pageerror', e => { throw e })
+    await page.addInitScript(`window.messages = []; window.greentubeBridge = { postMessage: m => messages.push(m) };
+      (function (config) {${source}\n})({ adblock: true, sponsorBlock: true })`)
+    await page.goto(`http://127.0.0.1:${port}/tv`)
+    await sleep(1200)
+    const types = () => page.evaluate(() => messages.map(m => { const { type } = JSON.parse(m); return type }))
+    const command = (name, value) => page.evaluate(([n, v]) => window.__greentube.command(n, v), [name, value])
+    const time = () => page.evaluate(() => document.querySelector('video').currentTime)
+
+    const feeds = await page.evaluate(() => [feedJson, feedText].map(f => f.contents.sectionListRenderer.contents))
+    for (const feed of feeds) {
+      assert.deepEqual(feed.map(s => s.shelfRenderer.title), ['videos'])
+      assert.deepEqual(feed[0].shelfRenderer.content.horizontalListRenderer.items, [{ tileRenderer: 1 }, { tileRenderer: 2 }])
+    }
+    assert.deepEqual(await page.evaluate(() => window.ytInitialPlayerResponse), { videoDetails: { title: 'x' } })
+    assert.ok((await types()).includes('ready'))
+    assert.equal(await page.evaluate(() => document.querySelector('meta[name=viewport]').content), 'width=1920')
+
+    await command('open', 'abcdefghijk')
+    await sleep(1500)
+    assert.ok((await types()).includes('segments'))
+    await page.evaluate(() => greentubeBridge.onmessage({ data: '{"type":"segments","videoId":"abcdefghijk","segments":[{"start":5,"end":20,"category":"sponsor"}]}' }))
+    await command('seek', 5)
+    await sleep(900)
+    assert.ok(await time() >= 20, `сегмент не пропущен: ${await time()}`)
+    assert.ok((await types()).includes('segmentSkipped'))
+
+    await command('speed', 1.5)
+    assert.equal(await page.evaluate(() => document.querySelector('video').playbackRate), 1.5)
+    await command('toggle'); assert.equal(await page.evaluate(() => document.querySelector('video').paused), true)
+    await command('seekPercent', 50); assert.ok(Math.abs(await time() - 30) < 1.5)
+
+    await page.evaluate(() => document.querySelector('.html5-video-player').classList.add('ad-showing')); await sleep(400)
+    assert.ok(await time() > 55)
+    await page.evaluate(() => document.querySelector('.html5-video-player').classList.remove('ad-showing')); await sleep(400)
+    assert.ok((await types()).includes('adSkipped'))
+
+    await page.evaluate(() => { window._yttv = { a: { instance: { resolveCommand: c => { window.resolved = c } } } } })
+    await command('search', 'котики'); assert.deepEqual(await page.evaluate(() => resolved), { searchEndpoint: { query: 'котики' } })
+    await page.evaluate(() => window.close()); assert.ok((await types()).includes('exit'))
+    console.log('page.js: OK')
+  } finally {
+    await browser.close(); server.kill()
+  }
+})().catch((e) => { console.error(e); process.exit(1) })
