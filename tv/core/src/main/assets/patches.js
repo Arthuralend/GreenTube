@@ -1,7 +1,7 @@
-// «Патчи» GreenTube для ТВ-версии YouTube (youtube.com/tv). Та же идея, что и в
-// desktop/src/page.js, но интерфейс рисует приложение, а не страница: здесь только
-// реклама, SponsorBlock, состояние плеера и команды с пульта.
-// Выполняется раньше скриптов YouTube; `config` подставляет MainActivity.
+// «Патчи» GreenTube, общие для ТВ-версии YouTube и мобильного сайта: реклама, SponsorBlock,
+// состояние плеера и команды приложения. Интерфейс рисует приложение, а не страница.
+// Выполняется раньше скриптов YouTube; `config` подставляет YouTubeActivity. Следом в той же
+// функции идёт site.js приложения: он определяет isWatch() и currentVideoId() и дополняет commands.
 
 'use strict'
 
@@ -15,8 +15,6 @@ const post = (type, data = {}) => { try { bridge?.postMessage(JSON.stringify({ t
 
 const player = () => document.querySelector('.html5-video-player')
 const mainVideo = () => document.querySelector('.html5-video-player video') ?? document.querySelector('video')
-const isWatch = () => /^#\/watch\b/.test(location.hash)
-const currentVideoId = () => (isWatch() ? /[?&]v=([\w-]{11})(?![\w-])/.exec(location.hash)?.[1] ?? null : null)
 
 let speed = 1
 
@@ -25,17 +23,6 @@ function applySpeed() {
   if (!video || !isWatch() || video.playbackRate === speed) return
   try { player()?.setPlaybackRate?.(speed) } catch { /* ignore */ }
   video.playbackRate = speed
-}
-
-/** Команда YouTube TV через его собственный обработчик. */
-function resolveCommand(command) {
-  for (const entry of Object.values(window._yttv ?? {})) {
-    if (typeof entry?.instance?.resolveCommand === 'function') {
-      entry.instance.resolveCommand(command)
-      return true
-    }
-  }
-  return false
 }
 
 function seekTo(time) {
@@ -52,11 +39,6 @@ const commands = {
   seek: delta => seekTo((mainVideo()?.currentTime ?? 0) + delta),
   seekPercent: percent => seekTo((mainVideo()?.duration ?? 0) * percent / 100),
   speed: (value) => { speed = value; applySpeed() },
-  search: (query) => {
-    try { if (resolveCommand({ searchEndpoint: { query } })) return } catch { /* запасной путь ниже */ }
-    location.hash = `#/search?q=${encodeURIComponent(query)}`
-  },
-  open: (videoId) => { location.hash = `#/watch?v=${videoId}` },
   config: next => Object.assign(config, next),
 }
 
@@ -64,24 +46,11 @@ Object.defineProperty(window, '__greentube', {
   value: { command: (name, value) => { Promise.resolve(commands[name]?.(value)).catch(() => {}) } },
 })
 
-// Пункт «Выйти» в самом YouTube закрывает окно — закрываем приложение.
-window.close = () => post('exit')
-
-// Интерфейс рассчитан на 1920×1080, а WebView на ТВ сообщает странице вдвое меньше.
-function fixViewport() {
-  if (!document.head) return
-  const meta = document.querySelector('meta[name=viewport]') ?? document.head.appendChild(document.createElement('meta'))
-  if (meta.content !== 'width=1920') { meta.name = 'viewport'; meta.content = 'width=1920' }
-}
-const headWatcher = new MutationObserver(() => { if (document.head) { fixViewport(); headWatcher.disconnect() } })
-headWatcher.observe(document, { childList: true, subtree: true })
-document.addEventListener('DOMContentLoaded', fixViewport)
-
 // --- 1. Реклама ------------------------------------------------------------------
 
 const AD_KEYS = ['adPlacements', 'adSlots', 'playerAds', 'adBreakHeartbeatParams']
 const isAdItem = item => Boolean(item && typeof item === 'object' &&
-  (item.adSlotRenderer || item.command?.reelWatchEndpoint?.adClientParams?.isAd))
+  (item.adSlotRenderer || item.richItemRenderer?.content?.adSlotRenderer || item.command?.reelWatchEndpoint?.adClientParams?.isAd))
 
 /** Убирает рекламные карточки из лент и полки, в которых не было ничего, кроме рекламы. */
 function stripAds(node) {
@@ -106,6 +75,11 @@ function stripAds(node) {
 }
 
 function prune(value) {
+  // Ответ get_watch — массив из ответа плеера и описания видео.
+  if (Array.isArray(value)) {
+    if (value.length < 16) value.forEach(prune)
+    return value
+  }
   for (const target of [value, value?.playerResponse]) {
     if (!target || typeof target !== 'object') continue
     for (const key of AD_KEYS) if (Object.prototype.hasOwnProperty.call(target, key)) delete target[key]
@@ -193,7 +167,13 @@ setInterval(() => {
   const video = mainVideo()
   let title = ''
   try { title = player()?.getVideoData?.()?.title ?? '' } catch { /* ignore */ }
-  const state = { videoId, title, playing: Boolean(video && !video.paused && !video.ended && isWatch()) }
+  const state = {
+    videoId, title, playing: Boolean(video && !video.paused && !video.ended && isWatch()),
+    duration: Number.isFinite(video?.duration) ? Math.round(video.duration) : 0,
+    width: video?.videoWidth ?? 0, height: video?.videoHeight ?? 0,
+  }
   const text = JSON.stringify(state)
-  if (text !== lastState) { lastState = text; post('state', state) }
+  if (text !== lastState) { lastState = text; post('state', { ...state, time: video?.currentTime ?? 0 }) }
 }, 500)
+// После перемотки приложению нужна новая позиция (для экрана блокировки).
+document.addEventListener('seeked', () => { lastState = '' }, true)

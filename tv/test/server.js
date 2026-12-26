@@ -1,5 +1,5 @@
 'use strict'
-// Заглушка вместо youtube.com/tv, SponsorBlock и Return YouTube Dislike для тестов.
+// Заглушка вместо youtube.com/tv, мобильного сайта, SponsorBlock и Return YouTube Dislike для тестов.
 // Использование: node server.js <clip.webm> [порт]
 const http = require('node:http')
 const fs = require('node:fs')
@@ -9,6 +9,7 @@ const FEED = JSON.stringify({ contents: { sectionListRenderer: { contents: [
   { adSlotRenderer: { id: 'big-ad' } },
   { shelfRenderer: { title: 'only ads', content: { horizontalListRenderer: { items: [{ adSlotRenderer: {} }] } } } },
   { shelfRenderer: { title: 'videos', content: { horizontalListRenderer: { items: [{ tileRenderer: 1 }, { adSlotRenderer: {} }, { tileRenderer: 2 }] } } } },
+  { richItemRenderer: { content: { adSlotRenderer: {} } } },
 ] } } })
 
 const TV = `<!doctype html><html><head><title>YouTube TV</title><style>
@@ -36,11 +37,36 @@ fetch('/feed').then(r => r.json()).then(j => { window.feedJson = j })
 fetch('/feed').then(r => r.text()).then(t => { window.feedText = JSON.parse(t) })
 </script></body></html>`
 
+// Мобильный сайт. Как и настоящий, ставит видео на паузу, когда узнаёт, что его не видно.
+const MOBILE = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>YouTube</title><style>
+body{margin:0;font:18px sans-serif;background:#fff;color:#111}@media(prefers-color-scheme:dark){body{background:#0f0f0f;color:#fff}}
+#box{transform:translateZ(0);overflow:hidden}video{width:100%;height:56vw;background:#000}a,#full{display:block;padding:40px 16px}
+</style></head><body><div id="box"></div><div id="full">Fullscreen</div><a href="/watch?v=abcdefghijk">Video link</a><ad-slot-renderer>AD</ad-slot-renderer>
+<div id="root"></div><script>
+window.ytInitialPlayerResponse = { adPlacements: [1], videoDetails: { title: 'x' } }
+for (let i = 0; i < 80; i++) document.getElementById('root').appendChild(document.createElement('i'))
+const m = /v=([\\w-]{11})/.exec(location.search)
+if (m) {
+  const p = document.createElement('div'); p.id = 'movie_player'; p.className = 'html5-video-player'
+  p.getVideoData = () => ({ video_id: m[1], title: 'Тестовое видео' })
+  const v = document.createElement('video'); v.src = '/clip.webm'; v.autoplay = true; v.loop = true; v.playsInline = true
+  p.append(v); document.getElementById('box').append(p)
+  document.addEventListener('visibilitychange', () => { if (document.hidden) v.pause() })
+  document.getElementById('full').onclick = () => p.requestFullscreen()
+  setInterval(() => fetch('/beat?t=' + v.currentTime.toFixed(2) + '&p=' + (v.paused ? 1 : 0)), 1000)
+}
+fetch('/feed').then(r => r.json()).then(j => { window.feedJson = j })
+</script></body></html>`
+let beat = 'none'
+
 http.createServer((req, res) => {
   const { pathname, searchParams } = new URL(req.url, 'http://x')
   const send = (type, body) => { res.setHeader('content-type', type); res.end(body) }
   if (pathname === '/tv') return send('text/html; charset=utf-8', TV)
-  if (pathname === '/watch') return send('text/html; charset=utf-8', `<!doctype html><title>Clip ${searchParams.get('v')}</title><video src="/clip.webm"></video>`)
+  if (pathname === '/' || pathname === '/watch') return send('text/html; charset=utf-8', MOBILE)
+  if (pathname === '/beat') { beat = `${searchParams.get('t')} ${searchParams.get('p') === '1' ? 'paused' : 'playing'}`; return send('text/plain', '') }
+  if (pathname === '/last') return send('text/plain', beat)
+  if (pathname === '/clip') return send('text/html; charset=utf-8', `<!doctype html><title>Clip ${searchParams.get('v')}</title><video src="/clip.webm"></video>`)
   if (pathname === '/feed') return send('application/json', FEED)
   if (pathname === '/votes') return send('application/json', JSON.stringify({ likes: 1234567, dislikes: 12345 }))
   if (pathname.startsWith('/api/skipSegments/')) return send('application/json', JSON.stringify([{ videoID: 'abcdefghijk', segments: [{ segment: [5, 20], category: 'sponsor', actionType: 'skip' }] }]))

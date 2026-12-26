@@ -1,11 +1,11 @@
-package app.greentube.tv
+package app.greentube.core
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
-import android.os.Environment
 import java.io.File
 import java.util.Locale
 
@@ -15,6 +15,9 @@ fun tr(ru: String, en: String) = if (isRussian) ru else en
 const val GREEN = 0xFF22C55E.toInt()
 val VIDEO_ID = Regex("[\\w-]{11}")
 
+/** Приложение запущено на телевизоре (управление пультом, а не пальцем). */
+val Context.isTv: Boolean get() = packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+
 fun Context.dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
 /** Фон пункта списка: зелёный, когда на нём фокус пульта. */
@@ -23,6 +26,7 @@ fun Context.focusBackground(): StateListDrawable {
     return StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_focused), shape(GREEN))
         addState(intArrayOf(android.R.attr.state_selected), shape(GREEN))
+        addState(intArrayOf(android.R.attr.state_pressed), shape(0x4022C55E))
         addState(intArrayOf(), shape(Color.TRANSPARENT))
     }
 }
@@ -51,9 +55,9 @@ class Settings(context: Context) {
     fun isOn(key: String) = prefs.getBoolean(key, true)
     fun set(key: String, value: Boolean) = prefs.edit().putBoolean(key, value).apply()
 
-    /** Какой из [USER_AGENTS] открывает ТВ-интерфейс на этом устройстве. */
+    /** Номер варианта, которым ТВ-версия представляется YouTube. */
     var agent: Int
-        get() = prefs.getInt("agent", 0).coerceIn(USER_AGENTS.indices)
+        get() = prefs.getInt("agent", 0)
         set(value) = prefs.edit().putInt("agent", value).apply()
 
     var folder: String?
@@ -72,27 +76,18 @@ class Settings(context: Context) {
         const val ADBLOCK = "adblock"
         const val SPONSORBLOCK = "sponsorBlock"
         const val DISLIKES = "dislikes"
-
-        /** ТВ-версию YouTube отдаёт только «телевизорам». Если первый вариант не подошёл, пробуем следующий. */
-        val USER_AGENTS = listOf(
-            "Mozilla/5.0 (PS4; Leanback Shell) Cobalt/26.lts.0-qa; compatible; GreenTube/${BuildConfig.VERSION_NAME}",
-            "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.5 TV Safari/537.36",
-            "Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.5359.211 Safari/537.36 WebAppManager",
-        )
+        const val BACKGROUND = "background"
+        const val PIP = "pip"
     }
 }
 
-/** Папка для загрузок: внутренняя память или флешка/SD-карта. */
-class Volume(val dir: File, val label: String) {
-    val free: Long get() = dir.usableSpace
+/** Папка для загрузок. */
+class Volume(val dir: File, val label: String, val temp: File? = null) {
+    val free: Long get() = (temp ?: dir).usableSpace
 
     companion object {
-        fun all(context: Context): List<Volume> = context.getExternalFilesDirs(Environment.DIRECTORY_MOVIES)
-            .filterNotNull()
-            .filter { Environment.getExternalStorageState(it) == Environment.MEDIA_MOUNTED }
-            .mapIndexed { i, dir ->
-                Volume(dir, if (i == 0) tr("Память устройства", "Device storage") else tr("Внешний накопитель $i", "External drive $i"))
-            }
+        /** Куда можно сохранять: на ТВ — память и флешки, на телефоне — общая папка «Загрузки». */
+        var all: (Context) -> List<Volume> = { emptyList() }
 
         fun current(context: Context): Volume? {
             val volumes = all(context)

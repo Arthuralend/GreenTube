@@ -1,12 +1,13 @@
 'use strict'
-// Проверка assets/page.js в обычном Chromium: реклама, SponsorBlock, команды пульта.
+// Проверка patches.js и site.js для ТВ в обычном Chromium: реклама, SponsorBlock, команды пульта.
 // Использование: node page-test.js <clip.webm>
 const { chromium } = require('playwright')
 const { spawn } = require('node:child_process')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const source = fs.readFileSync(path.join(__dirname, '../app/src/main/assets/page.js'), 'utf8')
+const source = ['../core/src/main/assets/patches.js', '../app/src/main/assets/site.js']
+  .map(file => fs.readFileSync(path.join(__dirname, file), 'utf8')).join('\n')
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
 ;(async () => {
@@ -55,7 +56,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
     await page.evaluate(() => { window._yttv = { a: { instance: { resolveCommand: c => { window.resolved = c } } } } })
     await command('search', 'котики'); assert.deepEqual(await page.evaluate(() => resolved), { searchEndpoint: { query: 'котики' } })
     await page.evaluate(() => window.close()); assert.ok((await types()).includes('exit'))
-    console.log('page.js: OK')
+    console.log('ТВ: OK')
   } finally {
     await browser.close(); server.kill()
   }

@@ -1,8 +1,9 @@
-package app.greentube.tv
+package app.greentube.core
 
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -11,9 +12,12 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 
-/** Панель GreenTube справа: заголовок и список пунктов с вложенными страницами. */
+/**
+ * Панель GreenTube: заголовок и список пунктов с вложенными страницами.
+ * На ТВ выезжает справа, на телефоне ([sheet]) — снизу.
+ */
 @SuppressLint("ViewConstructor")
-class Panel(context: Context, private val onClosed: () -> Unit) : FrameLayout(context) {
+class Panel(context: Context, private val sheet: Boolean = false, private val onClosed: () -> Unit) : FrameLayout(context) {
     /** [keepOpen] — остаться в панели после выбора (вложенное меню или переключатель). */
     class Item(val label: String, val keepOpen: Boolean = false, val action: () -> Unit)
 
@@ -29,13 +33,24 @@ class Panel(context: Context, private val onClosed: () -> Unit) : FrameLayout(co
         setBackgroundColor(0x66000000)
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xF2181818.toInt())
+            background = GradientDrawable().apply {
+                setColor((if (sheet) 0xFF202020 else 0xF2181818).toInt())
+                if (sheet) context.dp(16).toFloat().let { cornerRadii = floatArrayOf(it, it, it, it, 0f, 0f, 0f, 0f) }
+            }
+            isClickable = true
             setPadding(context.dp(20), context.dp(24), context.dp(20), context.dp(12))
             addView(title); addView(subtitle)
             addView(ScrollView(context).apply { isFocusable = false; addView(items) },
-                LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = context.dp(12) })
+                (if (sheet) LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT) else LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)).apply { topMargin = context.dp(12) })
         }
-        addView(column, LayoutParams(context.dp(360), LayoutParams.MATCH_PARENT, Gravity.END))
+        if (sheet) {
+            // Касание мимо панели закрывает её.
+            setOnClickListener { close() }
+            val width = minOf(context.dp(520), resources.displayMetrics.let { minOf(it.widthPixels, it.heightPixels) })
+            addView(column, LayoutParams(width, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { topMargin = context.dp(32) })
+        } else {
+            addView(column, LayoutParams(context.dp(360), LayoutParams.MATCH_PARENT, Gravity.END))
+        }
     }
 
     private fun text(size: Float, color: Int) = TextView(context).apply { textSize = size; setTextColor(color) }
@@ -73,13 +88,15 @@ class Panel(context: Context, private val onClosed: () -> Unit) : FrameLayout(co
         onClosed()
     }
 
-    /** Кнопки, пока панель открыта. */
+    /** «Назад»: предыдущая страница панели или закрыть. */
+    fun back() { parentPage?.invoke() ?: close() }
+
+    /** Кнопки пульта, пока панель открыта. */
     fun handleKey(event: KeyEvent, fallback: (KeyEvent) -> Boolean): Boolean {
         when (event.keyCode) {
             KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MENU -> {
                 if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                    val back = parentPage
-                    if (back != null && event.keyCode != KeyEvent.KEYCODE_MENU) back() else close()
+                    if (event.keyCode == KeyEvent.KEYCODE_MENU) close() else back()
                 }
                 return true
             }

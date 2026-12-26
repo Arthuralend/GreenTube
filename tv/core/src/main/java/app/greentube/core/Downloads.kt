@@ -1,12 +1,14 @@
-package app.greentube.tv
+package app.greentube.core
 
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -23,14 +25,19 @@ import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 
-/** Что скачать: [height] — максимальная высота кадра, 0 — только звук. */
+/** Что скачать: [height] — максимальная высота кадра либо [M4A] или [MP3], если нужен только звук. */
 data class DownloadTask(val videoId: String, val title: String, val height: Int) {
     val id = "$videoId-$height"
     @Volatile var percent = 0
     @Volatile var cancelled = false
+
+    companion object {
+        const val M4A = 0
+        const val MP3 = -1
+    }
 }
 
-/** Очередь скачиваний через встроенные yt-dlp и ffmpeg (по одному за раз — ТВ слабые). */
+/** Очередь скачиваний через встроенные yt-dlp и ffmpeg (по одному за раз — ТВ и дешёвые телефоны слабые). */
 object Downloads {
     sealed interface Event {
         val task: DownloadTask
@@ -68,7 +75,8 @@ object Downloads {
             main.post {
                 active -= task
                 if (!task.cancelled) emit(event)
-                if (active.isEmpty()) app.stopService(Intent(app, DownloadService::class.java))
+                // Ещё не запустившуюся службу останавливать нельзя: увидев пустую очередь, она остановится сама.
+                if (active.isEmpty() && DownloadService.live) app.stopService(Intent(app, DownloadService::class.java))
             }
         }
         return true
@@ -94,17 +102,19 @@ object Downloads {
         updateYtDlp(app)
 
         // Качаем во временную папку: в списке загрузок видны только готовые файлы.
-        val part = File(volume.dir, "$PART_DIR/${task.id}").apply { deleteRecursively(); mkdirs() }
+        volume.dir.mkdirs()
+        val part = File(volume.temp ?: volume.dir, "$PART_DIR/${task.id}").apply { deleteRecursively(); mkdirs() }
         val cookies = writeCookies(app)
         try {
             val request = YoutubeDLRequest(watchUrl + task.videoId)
                 .addOption("--no-playlist").addOption("--no-mtime")
                 .addOption("-P", part.path)
                 .addOption("-o", "%(title).80B [%(id)s].%(ext)s")
-            if (task.height == 0) {
-                request.addOption("-f", "ba[ext=m4a]/ba/b").addOption("-x").addOption("--audio-format", "m4a")
+            if (task.height <= 0) {
+                request.addOption("-f", "ba[ext=m4a]/ba/b").addOption("-x")
+                    .addOption("--audio-format", if (task.height == DownloadTask.MP3) "mp3" else "m4a")
             } else {
-                // H.264 до 1080p играет на любом ТВ; для 1440p и 4K у YouTube есть только VP9/AV1.
+                // H.264 до 1080p играет на любом устройстве; для 1440p и 4K у YouTube есть только VP9/AV1.
                 request.addOption("-f", "bv*+ba/b")
                     .addOption("-S", "res:${task.height},vcodec:${if (task.height > 1080) "vp9" else "h264"},acodec:aac")
                     .addOption("--merge-output-format", "mp4")
@@ -123,8 +133,10 @@ object Downloads {
             for (file in files) {
                 val target = File(volume.dir, file.name)
                 target.delete()
-                if (!file.renameTo(target)) error(tr("не удалось сохранить файл", "could not save the file"))
+                if (!file.renameTo(target)) file.copyTo(target, overwrite = true)
                 target.setLastModified(System.currentTimeMillis())
+                // Чтобы файл сразу появился в «Галерее» и «Файлах».
+                MediaScannerConnection.scanFile(app, arrayOf(target.path), null, null)
             }
         } finally {
             cookies?.delete()
@@ -169,35 +181,65 @@ object Downloads {
     }
 }
 
-/** Держит приложение живым, пока идёт скачивание, даже если открыть другое. */
+/** Держит приложение живым, пока идёт скачивание, и показывает ход в уведомлении. */
 class DownloadService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
+    private val manager get() = getSystemService(NotificationManager::class.java)
+
+    private val onEvent: (Downloads.Event) -> Unit = { event ->
+        val title = event.task.title
+        when (event) {
+            is Downloads.Event.Progress -> manager.notify(PROGRESS, notification(title, "${event.task.percent}%", event.task.percent))
+            is Downloads.Event.Done -> manager.notify(event.task.id, RESULT, notification(title, tr("Скачано", "Downloaded")))
+            is Downloads.Event.Failed -> manager.notify(event.task.id, RESULT, notification(title, tr("Не удалось скачать: ", "Download failed: ") + event.message))
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val builder = if (Build.VERSION.SDK_INT >= 26) {
-            getSystemService(NotificationManager::class.java)
-                .createNotificationChannel(NotificationChannel("downloads", tr("Скачивание", "Downloads"), NotificationManager.IMPORTANCE_LOW))
-            Notification.Builder(this, "downloads")
-        } else {
-            @Suppress("DEPRECATION") Notification.Builder(this)
+    override fun onCreate() {
+        super.onCreate()
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(NotificationChannel("downloads", tr("Скачивание", "Downloads"), NotificationManager.IMPORTANCE_LOW))
         }
-        val notification = builder.setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("GreenTube").setContentText(tr("Идёт скачивание", "Downloading")).build()
+        Downloads.listeners += onEvent
+    }
+
+    /** @param percent ход скачивания; null — оно закончено. */
+    private fun notification(title: String, text: String, percent: Int? = null): Notification {
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "downloads") else @Suppress("DEPRECATION") Notification.Builder(this)
+        val open = PendingIntent.getActivity(this, 0, Intent(this, DownloadsActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        builder.setContentTitle(title).setContentText(text).setContentIntent(open)
+        if (percent == null) builder.setSmallIcon(android.R.drawable.stat_sys_download_done).setAutoCancel(true)
+        else builder.setSmallIcon(android.R.drawable.stat_sys_download).setProgress(100, percent, percent == 0).setOngoing(true).setOnlyAlertOnce(true)
+        return builder.build()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        live = true
+        val task = Downloads.active.firstOrNull()
         val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
-        ServiceCompat.startForeground(this, 1, notification, type)
+        ServiceCompat.startForeground(this, PROGRESS, notification(task?.title ?: "GreenTube", tr("Идёт скачивание", "Downloading"), task?.percent ?: 0), type)
         if (wakeLock == null) {
             wakeLock = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "GreenTube:download").apply { acquire(6 * 60 * 60 * 1000L) }
         }
         // Очередь могла закончиться раньше, чем система запустила службу.
-        if (Downloads.active.isEmpty()) stopSelf()
+        if (task == null) stopSelf()
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
+        live = false
+        Downloads.listeners -= onEvent
         wakeLock?.let { if (it.isHeld) it.release() }
         super.onDestroy()
+    }
+
+    companion object {
+        private const val PROGRESS = 1
+        private const val RESULT = 2
+        internal var live = false
+            private set
     }
 }

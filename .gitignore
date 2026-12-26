@@ -21,10 +21,13 @@ desktop/dist/
 desktop/bin/
 desktop/.cache/
 
-# Android TV
+# Android: телефон и ТВ
 tv/.gradle/
 tv/.kotlin/
 tv/build/
 tv/app/build/
+tv/core/build/
+phone/build/
+phone/out/
 tv/local.properties
 tv/out/

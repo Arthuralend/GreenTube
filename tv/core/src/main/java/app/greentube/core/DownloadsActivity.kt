@@ -1,4 +1,4 @@
-package app.greentube.tv
+package app.greentube.core
 
 import android.app.Activity
 import android.app.AlertDialog
@@ -12,9 +12,10 @@ import android.widget.BaseAdapter
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
+import androidx.core.content.FileProvider
 import java.io.File
 
-/** «Мои загрузки»: OK — смотреть, удерживать OK или «Меню» — удалить. */
+/** «Мои загрузки»: нажать — смотреть, удерживать (на пульте ещё «Меню») — удалить или поделиться. */
 class DownloadsActivity : Activity() {
     private sealed interface Row
     private data object Folder : Row
@@ -42,7 +43,7 @@ class DownloadsActivity : Activity() {
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(48), dp(28), dp(48), dp(20))
+            if (isTv) setPadding(dp(48), dp(28), dp(48), dp(20)) else setPadding(dp(16), dp(16), dp(16), 0)
             addView(title); addView(hint)
             addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         })
@@ -71,10 +72,14 @@ class DownloadsActivity : Activity() {
 
     private fun refresh() {
         rows = listOf(Folder) + Downloads.active.map(::Running) + Downloads.files(this).map(::Ready)
-        hint.text = if (rows.size == 1) tr(
+        hint.text = if (rows.size == 1 && !isTv) tr(
+            "Пока пусто. Откройте видео, нажмите зелёную кнопку и выберите «Скачать».",
+            "Nothing yet. Open a video, tap the green button and choose Download.",
+        ) else if (rows.size == 1) tr(
             "Пока пусто. Включите видео, удерживайте OK на пульте и выберите «Скачать».",
             "Nothing yet. Play a video, hold OK on the remote and choose Download.",
-        ) else tr("OK — смотреть · удерживать OK — удалить", "OK — play · hold OK — delete")
+        ) else if (isTv) tr("OK — смотреть · удерживать OK — удалить", "OK — play · hold OK — delete")
+        else tr("Нажмите, чтобы смотреть · удерживайте, чтобы удалить или поделиться", "Tap to play · hold to delete or share")
         adapter.notifyDataSetChanged()
     }
 
@@ -106,7 +111,16 @@ class DownloadsActivity : Activity() {
                 if (row is Ready) { row.file.delete(); Settings(this).forget(row.file) }
                 refresh()
             }
-            .setNegativeButton(tr("Отмена", "Cancel"), null).show()
+            .setNegativeButton(tr("Отмена", "Cancel"), null)
+            .apply { if (row is Ready && !isTv) setNeutralButton(tr("Поделиться", "Share")) { _, _ -> share(row.file) } }
+            .show()
+    }
+
+    private fun share(file: File) {
+        val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
+        val type = if (file.extension in listOf("m4a", "mp3")) "audio/*" else "video/*"
+        val send = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        startActivity(Intent.createChooser(send, null))
     }
 
     private val adapter = object : BaseAdapter() {
@@ -122,7 +136,7 @@ class DownloadsActivity : Activity() {
                     "📁 " + tr("Сохранять в: ", "Save to: ") + it.label + " · " + tr("свободно ", "free ") + formatSize(it.free)
                 } ?: tr("Нет доступной памяти", "No storage available")
                 is Running -> "⬇ ${row.task.percent}% · ${row.task.title}"
-                is Ready -> (if (row.file.extension == "m4a") "🎵 " else "▶ ") + row.file.nameWithoutExtension.replace(Regex(" \\[[\\w-]{11}]$"), "") + " · " + formatSize(row.file.length())
+                is Ready -> (if (row.file.extension in listOf("m4a", "mp3")) "🎵 " else "▶ ") + row.file.nameWithoutExtension.replace(Regex(" \\[[\\w-]{11}]$"), "") + " · " + formatSize(row.file.length())
             }
             return view
         }

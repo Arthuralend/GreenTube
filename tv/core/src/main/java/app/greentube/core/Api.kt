@@ -1,5 +1,7 @@
-package app.greentube.tv
+package app.greentube.core
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -16,6 +18,9 @@ object Api {
     /** В отладочной сборке тест подставляет свой сервер. */
     var sponsorBlock = "https://sponsor.ajay.app"
     var dislikes = "https://returnyoutubedislikeapi.com"
+
+    /** Обложки для экрана блокировки. */
+    var thumbnails = if (BuildConfig.DEBUG) "" else "https://i.ytimg.com/vi"
 
     private fun get(url: String): String? {
         val connection = URL(url).openConnection() as HttpURLConnection
@@ -49,6 +54,9 @@ object Api {
         }
         return result
     }
+
+    fun thumbnail(videoId: String): Bitmap? =
+        URL("$thumbnails/$videoId/hqdefault.jpg").openStream().use(BitmapFactory::decodeStream)
 
     /** Лайки и дизлайки или null. */
     fun votes(videoId: String): Pair<Long, Long>? {
