@@ -227,8 +227,11 @@ class MainActivity : Activity() {
     private fun switchAgent() {
         settings.agent = (settings.agent + 1) % Settings.USER_AGENTS.size
         web.settings.userAgentString = Settings.USER_AGENTS[settings.agent]
-        web.loadUrl(homeUrl)
+        loadHome()
     }
+
+    /** Полная загрузка главной. Метка времени нужна, чтобы WebView не ограничился сменой #адреса. */
+    private fun loadHome() = web.loadUrl("$homeUrl?t=${System.currentTimeMillis()}")
 
     private fun onOffline() {
         main.removeCallbacks(watchdog)
@@ -237,11 +240,11 @@ class MainActivity : Activity() {
         main.postDelayed(reload, 5000)
     }
 
-    private val reload = Runnable { web.loadUrl(homeUrl) }
+    private val reload = Runnable { loadHome() }
     private val watchdog = Runnable {
         if (!pageReady && retries < 2) {
             retries++
-            web.loadUrl(homeUrl)
+            loadHome()
         } else {
             cover.visibility = View.GONE
         }
@@ -370,7 +373,7 @@ class MainActivity : Activity() {
             if (voiceIntent().resolveActivity(packageManager) != null) add(Panel.Item(tr("🎤  Голосовой поиск", "🎤  Voice search")) { voiceSearch() })
             add(Panel.Item(sleepLabel(), keepOpen = true) { sleepPage() })
             add(Panel.Item(tr("⚙  Настройки", "⚙  Settings"), keepOpen = true) { settingsPage() })
-            add(Panel.Item(tr("🏠  Главная YouTube", "🏠  YouTube home")) { web.loadUrl(homeUrl); web.reload() })
+            add(Panel.Item(tr("🏠  Главная YouTube", "🏠  YouTube home")) { loadHome() })
             add(Panel.Item(tr("✕  Выйти", "✕  Exit")) { finish() })
         }
         panel.show(if (id != null && videoTitle.isNotEmpty()) videoTitle else "GreenTube", "", items, focus)

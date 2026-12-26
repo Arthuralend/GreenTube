@@ -8,6 +8,8 @@
 
 ---
 
+> **Нужна версия для телевизора (Android TV, Google TV)?** Она описана в [tv/README.md](tv/README.md).
+>
 > **Нужна версия для Mac?** Она описана в [desktop/README.md](desktop/README.md):
 > настоящий YouTube с вашим аккаунтом, без рекламы, со SponsorBlock, дизлайками
 > и скачиванием видео и аудио; `.dmg` для Apple Silicon и Intel.
