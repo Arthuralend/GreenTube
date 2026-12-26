@@ -22,6 +22,10 @@ expect() { # описание, шаблон, секунд
   echo "FAIL $1 (нет: $2)"; failed=1
 }
 
+# На свежем эмуляторе сервисы Google перезапускаются в первые минуты, и система убивает
+# вместе с ними любое приложение с WebView (оно берёт у них шрифты). Для теста они не нужны.
+adb shell pm disable-user --user 0 com.google.android.gms
+sleep 5
 adb install -r -g "$1"
 adb shell cmd locale set-app-locales "$pkg" --user current --locales ru || true
 adb shell dumpsys webviewupdate | grep -i "current webview" || true
