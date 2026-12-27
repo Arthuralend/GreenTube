@@ -44,7 +44,8 @@ const commands = {
     const quality = video?.getVideoPlaybackQuality?.()
     post('stats', {
       codec: /codecs="?([^";]+)/.exec(videoType)?.[1] ?? '', width: video?.videoWidth ?? 0, height: video?.videoHeight ?? 0,
-      frames: quality?.totalVideoFrames ?? 0, dropped: quality?.droppedVideoFrames ?? 0, page: `${innerWidth}×${innerHeight} ×${devicePixelRatio}`,
+      frames: quality?.totalVideoFrames ?? 0, dropped: quality?.droppedVideoFrames ?? 0, page: `${innerWidth}×${innerHeight} ×${devicePixelRatio.toFixed(2)}`,
+      fps: smooth.fps, lost: smooth.lost,
     })
   },
   config: next => Object.assign(config, next),
@@ -104,10 +105,13 @@ const isTooBig = (width, height, fps) => {
   const size = Math.min(width, height)
   return Boolean((config.maxHeight && size > config.maxHeight) || (config.smoothHeight && fps > 30 && size > config.smoothHeight))
 }
+// config.h264 — просить H.264 вместо VP9: его WebView всегда декодирует аппаратно, а VP9 — не везде.
+// noH264 — у этого видео нормального H.264 нет, тогда разрешаем VP9.
+let noH264 = false
 const isHeavy = (type) => {
   const text = String(type)
   if (!config.av1 && /av01/i.test(text)) return true
-  if (!config.vp9 && /vp0?9/i.test(text)) return true
+  if ((!config.vp9 || (config.h264 && !noH264)) && /vp0?9/i.test(text)) return true
   const number = name => Number(new RegExp(`${name}=(\\d+)`).exec(text)?.[1] ?? 0)
   return isTooBig(number('width') || Infinity, number('height'), number('framerate'))
 }
@@ -144,6 +148,8 @@ function limitFormats(value) {
     const formats = target?.streamingData?.adaptiveFormats
     if (!Array.isArray(formats)) continue
     const isVideo = format => /^video/.test(format.mimeType)
+    const best = codec => Math.max(0, ...formats.filter(f => codec.test(f.mimeType) && !isTooBig(f.width, f.height, f.fps)).map(f => Math.min(f.width, f.height)))
+    noH264 = best(/avc1/) < Math.min(720, best(/vp0?9/))
     const light = formats.filter(format => !isVideo(format) ||
       (!isHeavy(format.mimeType) && !isTooBig(format.width, format.height, format.fps)))
     if (light.some(isVideo)) target.streamingData.adaptiveFormats = light
@@ -226,7 +232,7 @@ function enforceQuality(video) {
 }
 
 // Теряется каждый двенадцатый кадр два раза подряд по 10 секунд — это качество устройству не по силам.
-const smooth = { total: 0, dropped: 0, height: 0, bad: 0, at: 0 }
+const smooth = { total: 0, dropped: 0, height: 0, bad: 0, at: 0, fps: 0, lost: 0 }
 setInterval(() => {
   const video = mainVideo()
   if (!video || !isWatch() || adState !== null) return
@@ -235,6 +241,8 @@ setInterval(() => {
   const height = Math.min(video.videoWidth, video.videoHeight)
   const frames = total - smooth.total
   const whole = !video.paused && !video.seeking && video.readyState >= 3 && height === smooth.height && frames > 150 && performance.now() - smooth.at < 12_000
+  smooth.fps = whole ? Math.round(frames * 1000 / (performance.now() - smooth.at)) : 0
+  smooth.lost = whole ? Math.round((dropped - smooth.dropped) * 100 / frames) : 0
   if (whole && height > 720 && speed <= 1) {
     smooth.bad = (dropped - smooth.dropped) / frames > 1 / 12 ? smooth.bad + 1 : 0
     if (smooth.bad === 2) { smooth.bad = 0; post('tooHeavy', { height }) }

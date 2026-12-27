@@ -62,6 +62,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
     assert.deepEqual(await formats([video(1, 'av01.0', 1920, 1080), video(2, 'vp9', 3840, 2160), video(3, 'vp9', 1920, 1080), video(4, 'avc1', 1080, 1920), { id: 5, mimeType: 'audio/webm' }]), [3, 4, 5])
     assert.deepEqual(await formats([video(1, 'av01.0', 1920, 1080), { id: 5, mimeType: 'audio/webm' }]), [1, 5])
     assert.equal(await page.evaluate(() => devicePixelRatio), 1)
+    // Приоритет H.264: VP9 уходит, если есть H.264 от 720p; иначе остаётся.
+    const vp9 = () => page.evaluate(() => MediaSource.isTypeSupported('video/webm; codecs="vp9"'))
+    await command('config', { h264: true }); assert.equal(await vp9(), false)
+    assert.deepEqual(await formats([video(1, 'vp9', 1920, 1080), video(2, 'avc1', 1920, 1080), video(3, 'avc1', 640, 360), { id: 5, mimeType: 'audio/webm' }]), [2, 3, 5])
+    assert.deepEqual(await formats([video(1, 'vp9', 1920, 1080), video(3, 'avc1', 640, 360)]), [1, 3]); assert.equal(await vp9(), true)
+    assert.deepEqual(await formats([video(1, 'vp9', 640, 360), video(3, 'avc1', 640, 360)]), [3]); assert.equal(await vp9(), false)
+    await command('config', { h264: false })
     // 1080p облегчённое: 60 кадров/с только до 720p; затем предел 720p для всего.
     const list = [{ ...video(1, 'avc1', 1920, 1080), fps: 60 }, { ...video(2, 'avc1', 1920, 1080), fps: 30 }, { ...video(3, 'avc1', 1280, 720), fps: 60 }]
     await command('config', { smoothHeight: 720 }); assert.deepEqual(await formats(list), [2, 3])

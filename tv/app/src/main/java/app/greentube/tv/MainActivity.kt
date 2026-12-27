@@ -23,25 +23,26 @@ class MainActivity : YouTubeActivity() {
     override val homePath = "/tv"
     override val userAgent get() = USER_AGENTS[agent]
 
-    /** «Авто» — 720p на слабых приставках и там, где 1080p уже тормозило. */
-    private val autoQuality get() = if (settings.tooHeavy || Hardware.isWeak(this)) "720" else "1080"
+    /** «Авто» — 1080p; на слабых приставках 50–60 кадров/с только в 720p, а где 1080p уже тормозило — всё в 720p. */
+    private val autoQuality get() = if (settings.tooHeavy) "720" else if (Hardware.isWeak(this)) "1080light" else "1080"
     private val quality get() = settings.quality.takeIf { it != "auto" } ?: autoQuality
 
     // Видео рисуется в разрешении интерфейса: всё, что выше, только нагружает приставку.
     override val maxVideoHeight get() = if (quality == "720") 720 else maxOf(1080, resources.displayMetrics.heightPixels)
     override val maxSmoothHeight get() = if (quality == "1080light") 720 else maxVideoHeight
-    override val allowVp9 get() = Hardware.vp9 && quality != "1080light"
+    override val preferH264 get() = quality != "1080vp9"
 
     private fun qualityLabel(value: String) = when (value) {
-        "720" -> "720p"
-        "1080" -> "1080p"
-        "1080light" -> tr("1080p облегчённое (H.264, до 30 кадров/с)", "1080p light (H.264, up to 30 fps)")
-        else -> tr("Авто: ", "Auto: ") + "${autoQuality}p"
+        "720" -> "720p (H.264)"
+        "1080" -> "1080p (H.264)"
+        "1080vp9" -> "1080p (VP9)"
+        "1080light" -> tr("1080p (H.264), а 50–60 кадров/с — в 720p", "1080p (H.264), 50–60 fps in 720p")
+        else -> tr("Авто: ", "Auto: ") + if (autoQuality == "720") "720p" else "1080p"
     }
 
     private fun qualityPage() {
-        val options = listOf("auto", "1080", "1080light", "720")
-        panel.show(tr("Качество видео", "Video quality"), tr("Если видео тормозит, выберите ниже", "Choose lower if video stutters"), options.map { value ->
+        val options = listOf("auto", "1080", "1080light", "720", "1080vp9")
+        panel.show(tr("Качество видео", "Video quality"), tr("Если видео тормозит, выберите 720p", "Choose 720p if video stutters"), options.map { value ->
             Panel.Item(qualityLabel(value) + if (value == settings.quality) "  ✓" else "") {
                 settings.quality = value
                 // Заново выбрали «Авто» — пробуем ещё раз с начала.

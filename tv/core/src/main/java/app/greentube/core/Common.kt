@@ -66,10 +66,10 @@ class Settings(context: Context) {
         get() = prefs.getString("quality", "auto")!!
         set(value) = prefs.edit().putString("quality", value).apply()
 
-    /** Приложение заметило, что 1080p устройству не по силам. */
+    /** Приложение заметило, что даже 1080p в H.264 устройству не по силам. */
     var tooHeavy: Boolean
-        get() = prefs.getBoolean("tooHeavy", false)
-        set(value) = prefs.edit().putBoolean("tooHeavy", value).apply()
+        get() = prefs.getBoolean("tooHeavyH264", false)
+        set(value) = prefs.edit().putBoolean("tooHeavyH264", value).apply()
 
     var folder: String?
         get() = prefs.getString("folder", null)

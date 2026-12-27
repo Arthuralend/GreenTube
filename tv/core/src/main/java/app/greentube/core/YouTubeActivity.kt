@@ -11,6 +11,8 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import kotlin.math.roundToInt
+import android.os.Process
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -51,7 +53,8 @@ abstract class YouTubeActivity : Activity() {
 
     /** То же для видео 50–60 кадров/с, оно вдвое тяжелее. */
     protected open val maxSmoothHeight get() = maxVideoHeight
-    protected open val allowVp9 get() = Hardware.vp9
+    /** Просить H.264 вместо VP9, если он у видео есть. */
+    protected open val preferH264 get() = false
 
     /** Где ещё, кроме [site], нужны патчи. */
     protected open val otherSites: Set<String> = emptySet()
@@ -284,7 +287,7 @@ abstract class YouTubeActivity : Activity() {
     private fun pageConfig() = JSONObject()
         .put("adblock", settings.isOn(Settings.ADBLOCK))
         .put("sponsorBlock", settings.isOn(Settings.SPONSORBLOCK))
-        .put("av1", Hardware.av1).put("vp9", allowVp9).put("maxHeight", maxVideoHeight).put("smoothHeight", maxSmoothHeight)
+        .put("av1", Hardware.av1).put("vp9", Hardware.vp9).put("h264", preferH264).put("maxHeight", maxVideoHeight).put("smoothHeight", maxSmoothHeight)
 
     private fun installScript() {
         val source = listOf("patches.js", "site.js").joinToString("\n") { file -> assets.open(file).bufferedReader().use { it.readText() } }
@@ -433,6 +436,7 @@ abstract class YouTubeActivity : Activity() {
     protected fun diagnosticsItem() = Panel.Item(tr("ℹ  Диагностика", "ℹ  Diagnostics"), keepOpen = true) { page("stats") }
 
     /** Сведения, по которым видно, почему видео тормозит. */
+    @Suppress("DEPRECATION")
     private fun showDiagnostics(stats: JSONObject) {
         val yes = { ok: Boolean -> if (ok) tr("да", "yes") else tr("нет", "no") }
         val frames = stats.optInt("frames")
@@ -440,11 +444,14 @@ abstract class YouTubeActivity : Activity() {
         val lines = listOf(
             "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}",
             "WebView " + WebViewCompat.getCurrentWebViewPackage(this)?.versionName,
+            tr("Система: ", "System: ") + (if (Build.SUPPORTED_64_BIT_ABIS.isNotEmpty()) "64" else "32") + tr("-бит, приложение: ", "-bit, app: ") +
+                (if (Process.is64Bit()) "64" else "32") + tr("-бит", "-bit"),
             "OpenGL ES ${Hardware.glVersion(this)} · ${Hardware.memoryMb(this)} " + tr("МБ", "MB"),
             tr("Аппаратно: VP9 — ", "Hardware: VP9 — ") + yes(Hardware.vp9) + ", AV1 — " + yes(Hardware.av1),
-            tr("Экран: ", "Screen: ") + "${root.width}×${root.height}, " + tr("страница: ", "page: ") + "${web.width}×${web.height} / ${stats.optString("page")}",
+            tr("Экран: ", "Screen: ") + "${root.width}×${root.height} ${windowManager.defaultDisplay.refreshRate.roundToInt()} " + tr("Гц, ", "Hz, ") + tr("страница: ", "page: ") + "${web.width}×${web.height} / ${stats.optString("page")}",
             if (frames == 0) tr("Видео: не играет", "Video: not playing")
-            else tr("Видео: ", "Video: ") + "${stats.optInt("width")}×${stats.optInt("height")} ${stats.optString("codec")}",
+            else tr("Видео: ", "Video: ") + "${stats.optInt("width")}×${stats.optInt("height")} ${stats.optString("codec")}" +
+                if (stats.optInt("fps") > 0) ", ${stats.optInt("fps")} " + tr("кадров/с, за 10 с потеряно ", "fps, lost in 10 s: ") + "${stats.optInt("lost")}%" else "",
             tr("Пропущено кадров: ", "Dropped frames: ") + "$dropped / $frames" + if (frames > 0) " (${dropped * 100 / frames}%)" else "",
         )
         panel.show(tr("Диагностика", "Diagnostics"), lines.joinToString("\n"), listOf(
