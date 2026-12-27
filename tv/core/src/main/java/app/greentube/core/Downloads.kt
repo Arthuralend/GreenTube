@@ -26,7 +26,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 
 /** Что скачать: [height] — максимальная высота кадра либо [M4A] или [MP3], если нужен только звук. */
-data class DownloadTask(val videoId: String, val title: String, val height: Int) {
+class DownloadTask(val videoId: String, @Volatile var title: String, val height: Int) {
     val id = "$videoId-$height"
     @Volatile var percent = 0
     @Volatile var cancelled = false
@@ -130,6 +130,8 @@ object Downloads {
             }
             val files = part.listFiles()?.filter { it.isFile }.orEmpty()
             if (files.isEmpty()) error(tr("файл не создан", "no file was created"))
+            // Из «Поделиться» приходит только ссылка: название берём из готового файла.
+            if (task.title == task.videoId) task.title = files.first().nameWithoutExtension.removeSuffix(" [${task.videoId}]")
             for (file in files) {
                 val target = File(volume.dir, file.name)
                 target.delete()

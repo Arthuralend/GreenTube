@@ -77,10 +77,16 @@ expect "«Поделиться» принято" 'share: abcdefghijk' 8; sleep 1
 tap 1080p
 expect "видео скачалось" 'toast: Скачано' 150
 adb logcat -d -s GreenTube GreenTubeTest | grep -iE "toast|fail|error" | tail -12
-if adb shell ls -la /sdcard/Download/GreenTube | tee /dev/stderr | grep -q webm; then ok "файл в «Загрузках»"; else fail "файла нет в «Загрузках»"; fi
+tap 'Меню GreenTube'; tap 'Скачать'; tap 'MP3'
+for _ in $(seq 60); do files="$(adb shell ls -la /sdcard/Download/GreenTube)"; [[ "$files" == *.mp3* ]] && break; sleep 1; done
+echo "$files"
+if [[ "$files" == *.webm* ]]; then ok "видео в «Загрузках»"; else fail "видео нет в «Загрузках»"; fi
+if [[ "$files" == *.mp3* ]]; then ok "MP3 в «Загрузках»"; else fail "MP3 нет в «Загрузках»"; fi
+sleep 7
 
 tap 'Меню GreenTube'; tap 'Мои загрузки'; sleep 1; shot 8-downloads
-tap 'Clip '; sleep 4; shot 9-player
+tap '▶ Clip '; sleep 4; shot 9-player
+stands "видео на сайте уступило звук плееру"
 adb shell input keyevent HOME; sleep 4
 if adb shell dumpsys media_session | grep -A12 'androidx.media3.session' | grep -qE "state=(PlaybackState \{state=)?(PLAYING|3)"; then ok "скачанное играет в фоне"; else fail "скачанное не играет в фоне"; adb shell dumpsys media_session | grep -E "package=|state=" | head; fi
 
