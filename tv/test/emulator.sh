@@ -32,7 +32,8 @@ adb shell dumpsys webviewupdate | grep -i "current webview" || true
 adb logcat -c
 adb shell am start -W -n "$pkg/app.greentube.tv.MainActivity" --es testServer http://10.0.2.2:8099
 expect "страница открылась" '"type":"ready"' 60
-report() { for _ in $(seq 25); do sleep 1; text="$(curl -s http://127.0.0.1:8099/report)"; [[ -n "$text" ]] && echo "ЗАМЕР $1: ${text//$'\n'/; }"; [[ "$text" == *листание* ]] && return; done; }
+report() { for _ in $(seq 25); do sleep 1; text="$(curl -s http://127.0.0.1:8099/report)"; [[ -n "$text" ]] && echo "ЗАМЕР $1: ${text//$'\n'/; }"; [[ "$text" == *листание* ]] && break; done
+  if [[ "$text" == *"видно 1920x1080"* ]]; then echo "OK   страница $1 видна целиком"; else echo "FAIL страница $1 обрезана"; failed=1; fi; }
 report "1080p"
 adb shell am force-stop "$pkg"
 adb shell am start -W -n "$pkg/app.greentube.tv.MainActivity" --es testServer http://10.0.2.2:8099 --es light 1 >/dev/null

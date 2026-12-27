@@ -4,11 +4,11 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Bundle
 import android.os.Environment
 import android.os.SystemClock
 import android.speech.RecognizerIntent
 import android.view.KeyEvent
+import android.webkit.WebView
 import android.widget.FrameLayout
 import app.greentube.core.*
 
@@ -39,26 +39,30 @@ class MainActivity : YouTubeActivity() {
             Volume(dir, if (i == 0) tr("Память устройства", "Device storage") else tr("Внешний накопитель $i", "External drive $i"))
         }
 
-    override fun onCreate(state: Bundle?) {
-        super.onCreate(state)
+    override fun createWebView(): WebView {
         if (BuildConfig.DEBUG && intent.hasExtra("light")) settings.set(Settings.LIGHT, intent.getStringExtra("light") == "1")
-        root.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ -> if (right - left != oldRight - oldLeft) web.post(::resizePage) }
+        return super.createWebView().also(::resizePage)
     }
 
-    override fun onSettingsChanged() = resizePage()
+    override fun onSettingsChanged() {
+        // Масштаб страницы WebView выбирает при загрузке, поэтому новый размер требует перезагрузки.
+        if (resizePage(web)) web.reload()
+    }
 
     /**
      * Облегчённый режим: страница рисуется в 720p и растягивается на экран, это в 2,25 раза меньше
-     * точек. Вёрстка остаётся прежней (1920 точек в ширину), видео растягивает видеочип.
+     * точек. Вёрстка остаётся прежней (1920 точек в ширину).
      */
-    private fun resizePage() {
-        val light = settings.isOn(Settings.LIGHT) && root.width > 1280
+    private fun resizePage(view: WebView): Boolean {
+        val screen = resources.displayMetrics
+        val light = settings.isOn(Settings.LIGHT) && screen.widthPixels > 1280
         val width = if (light) 1280 else -1
-        if (root.width == 0 || web.layoutParams.width == width) return
-        web.layoutParams = FrameLayout.LayoutParams(width, if (light) 1280 * root.height / root.width else -1)
-        web.pivotX = 0f; web.pivotY = 0f
-        val scale = if (light) root.width / 1280f else 1f
-        web.scaleX = scale; web.scaleY = scale
+        if (view.layoutParams?.width == width) return false
+        view.layoutParams = FrameLayout.LayoutParams(width, if (light) 1280 * screen.heightPixels / screen.widthPixels else -1)
+        view.pivotX = 0f; view.pivotY = 0f
+        val scale = if (light) screen.widthPixels / 1280f else 1f
+        view.scaleX = scale; view.scaleY = scale
+        return true
     }
 
     override fun onPageLoaded(uri: Uri) {

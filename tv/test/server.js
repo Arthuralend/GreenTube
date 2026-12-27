@@ -53,7 +53,7 @@ function scrollTest() {
     wall.style.transform = 'translate(' + -((now - start) * 0.9 % 5000) + 'px,' + -((now - start) * 0.2 % 1500) + 'px)'
     if (now - start < 8000) return requestAnimationFrame(step)
     wall.remove()
-    fetch('/report?' + new URLSearchParams({ text: 'листание: ' + (frames * 1000 / (now - start)).toFixed(1) + ' кадров/с, перерыв до ' + Math.round(gap) + ' мс' }))
+    fetch('/report?' + new URLSearchParams({ text: 'видно ' + Math.round(visualViewport.width) + 'x' + Math.round(visualViewport.height) + ', листание: ' + (frames * 1000 / (now - start)).toFixed(1) + ' кадров/с, перерыв до ' + Math.round(gap) + ' мс' }))
   })
 }
 if (!location.hash) setTimeout(scrollTest, 3000)
