@@ -62,6 +62,24 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
     assert.deepEqual(await formats([video(1, 'av01.0', 1920, 1080), video(2, 'vp9', 3840, 2160), video(3, 'vp9', 1920, 1080), video(4, 'avc1', 1080, 1920), { id: 5, mimeType: 'audio/webm' }]), [3, 4, 5])
     assert.deepEqual(await formats([video(1, 'av01.0', 1920, 1080), { id: 5, mimeType: 'audio/webm' }]), [1, 5])
     assert.equal(await page.evaluate(() => devicePixelRatio), 1)
+    // 1080p облегчённое: 60 кадров/с только до 720p; затем предел 720p для всего.
+    const list = [{ ...video(1, 'avc1', 1920, 1080), fps: 60 }, { ...video(2, 'avc1', 1920, 1080), fps: 30 }, { ...video(3, 'avc1', 1280, 720), fps: 60 }]
+    await command('config', { smoothHeight: 720 }); assert.deepEqual(await formats(list), [2, 3])
+    await command('config', { maxHeight: 720 }); assert.deepEqual(await formats(list), [3])
+    assert.ok(Math.abs(await page.evaluate(() => devicePixelRatio) - 2 / 3) < 0.01)
+    // YouTube всё равно включил 1080p — просим плеер вернуться к 720p; о потере кадров сообщаем.
+    await command('config', { maxHeight: 1080, smoothHeight: 1080 })
+    await page.evaluate(() => {
+      const v = document.querySelector('video'); let n = 0; v.loop = true; v.play()
+      Object.defineProperty(v, 'videoWidth', { get: () => 1920 }); Object.defineProperty(v, 'videoHeight', { get: () => 1080 })
+      v.getVideoPlaybackQuality = () => { n += 300; return { totalVideoFrames: n, droppedVideoFrames: n / 5 } }
+      document.querySelector('.html5-video-player').setPlaybackQualityRange = (...range) => { window.range = range }
+    })
+    await command('speed', 1); await command('play')
+    await sleep(41_000); assert.ok((await messageTypes()).includes('tooHeavy'))
+    assert.equal(await page.evaluate(() => window.range), undefined)
+    await command('config', { maxHeight: 720 }); await sleep(10_500)
+    assert.deepEqual(await page.evaluate(() => window.range), ['tiny', 'hd720'])
 
     await page.evaluate(() => { window._yttv = { a: { instance: { resolveCommand: c => { window.resolved = c } } } } })
     await command('search', 'котики'); assert.deepEqual(await page.evaluate(() => resolved), { searchEndpoint: { query: 'котики' } })

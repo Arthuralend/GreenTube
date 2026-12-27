@@ -11,8 +11,8 @@ android {
         applicationId = "app.greentube.tv"
         minSdk = 24
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
     }
 
     // Ключ намеренно лежит в репозитории: благодаря ему новые сборки ставятся поверх старых,

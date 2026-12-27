@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.os.Environment
 import android.os.SystemClock
 import android.speech.RecognizerIntent
@@ -11,6 +12,7 @@ import android.view.KeyEvent
 import android.webkit.WebView
 import android.widget.FrameLayout
 import app.greentube.core.*
+import org.json.JSONObject
 
 /**
  * Настоящая ТВ-версия YouTube (youtube.com/tv) с «патчами» GreenTube.
@@ -21,8 +23,42 @@ class MainActivity : YouTubeActivity() {
     override val homePath = "/tv"
     override val userAgent get() = USER_AGENTS[agent]
 
-    /** Видео рисуется в разрешении интерфейса: всё, что выше, только нагружает приставку. */
-    override val maxVideoHeight get() = maxOf(1080, resources.displayMetrics.heightPixels)
+    /** «Авто» — 720p на слабых приставках и там, где 1080p уже тормозило. */
+    private val autoQuality get() = if (settings.tooHeavy || Hardware.isWeak(this)) "720" else "1080"
+    private val quality get() = settings.quality.takeIf { it != "auto" } ?: autoQuality
+
+    // Видео рисуется в разрешении интерфейса: всё, что выше, только нагружает приставку.
+    override val maxVideoHeight get() = if (quality == "720") 720 else maxOf(1080, resources.displayMetrics.heightPixels)
+    override val maxSmoothHeight get() = if (quality == "1080light") 720 else maxVideoHeight
+    override val allowVp9 get() = Hardware.vp9 && quality != "1080light"
+
+    private fun qualityLabel(value: String) = when (value) {
+        "720" -> "720p"
+        "1080" -> "1080p"
+        "1080light" -> tr("1080p облегчённое (H.264, до 30 кадров/с)", "1080p light (H.264, up to 30 fps)")
+        else -> tr("Авто: ", "Auto: ") + "${autoQuality}p"
+    }
+
+    private fun qualityPage() {
+        val options = listOf("auto", "1080", "1080light", "720")
+        panel.show(tr("Качество видео", "Video quality"), tr("Если видео тормозит, выберите ниже", "Choose lower if video stutters"), options.map { value ->
+            Panel.Item(qualityLabel(value) + if (value == settings.quality) "  ✓" else "") {
+                settings.quality = value
+                // Заново выбрали «Авто» — пробуем ещё раз с начала.
+                if (value == "auto") settings.tooHeavy = false
+                applyConfig()
+                web.reload()
+                showToast(tr("Качество видео: ", "Video quality: ") + qualityLabel(value))
+            }
+        }, focus = options.indexOf(settings.quality), back = { openPanel() })
+    }
+
+    override fun onSiteMessage(message: JSONObject) {
+        if (message.getString("type") != "tooHeavy" || settings.quality != "auto" || settings.tooHeavy) return
+        settings.tooHeavy = true
+        applyConfig()
+        showToast(tr("Приставка не успевает за 1080p, перехожу на 720p. Вернуть: Настройки → Качество видео", "This box can't keep up with 1080p, switching to 720p. Change it in Settings → Video quality"), 8000)
+    }
 
     private val agent get() = settings.agent.coerceIn(USER_AGENTS.indices)
     private var triedAgents = 0
@@ -38,6 +74,12 @@ class MainActivity : YouTubeActivity() {
         .mapIndexed { i, dir ->
             Volume(dir, if (i == 0) tr("Память устройства", "Device storage") else tr("Внешний накопитель $i", "External drive $i"))
         }
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        // Страница непрозрачная: фон окна под ней — лишняя работа для слабого видеочипа.
+        window.setBackgroundDrawable(null)
+    }
 
     override fun createWebView(): WebView {
         if (BuildConfig.DEBUG && intent.hasExtra("light")) settings.set(Settings.LIGHT, intent.getStringExtra("light") == "1")
@@ -98,7 +140,8 @@ class MainActivity : YouTubeActivity() {
             add(sleepItem())
             add(Panel.Item(tr("⚙  Настройки", "⚙  Settings"), keepOpen = true) {
                 val mode = Panel.Item(tr("Режим интерфейса: ", "Interface mode: ") + "${agent + 1} / ${USER_AGENTS.size}") { switchAgent() }
-                settingsPage(commonToggles() + (Settings.LIGHT to tr("Облегчённый режим для слабых приставок", "Light mode for slow boxes")), listOf(mode, diagnosticsItem()))
+                val quality = Panel.Item(tr("Качество видео: ", "Video quality: ") + qualityLabel(settings.quality), keepOpen = true) { qualityPage() }
+                settingsPage(commonToggles() + (Settings.LIGHT to tr("Облегчённый режим для слабых приставок", "Light mode for slow boxes")), listOf(quality, mode, diagnosticsItem()))
             })
             add(Panel.Item(tr("🏠  Главная YouTube", "🏠  YouTube home")) { loadHome() })
             add(Panel.Item(tr("✕  Выйти", "✕  Exit")) { finish() })

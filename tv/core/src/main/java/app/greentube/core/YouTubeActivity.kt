@@ -47,7 +47,11 @@ abstract class YouTubeActivity : Activity() {
     protected abstract val userAgent: String
 
     /** Выше какого качества видео не просить; 0 — не ограничивать. */
-    protected open val maxVideoHeight = 0
+    protected open val maxVideoHeight get() = 0
+
+    /** То же для видео 50–60 кадров/с, оно вдвое тяжелее. */
+    protected open val maxSmoothHeight get() = maxVideoHeight
+    protected open val allowVp9 get() = Hardware.vp9
 
     /** Где ещё, кроме [site], нужны патчи. */
     protected open val otherSites: Set<String> = emptySet()
@@ -280,7 +284,7 @@ abstract class YouTubeActivity : Activity() {
     private fun pageConfig() = JSONObject()
         .put("adblock", settings.isOn(Settings.ADBLOCK))
         .put("sponsorBlock", settings.isOn(Settings.SPONSORBLOCK))
-        .put("av1", Hardware.av1).put("vp9", Hardware.vp9).put("maxHeight", maxVideoHeight)
+        .put("av1", Hardware.av1).put("vp9", allowVp9).put("maxHeight", maxVideoHeight).put("smoothHeight", maxSmoothHeight)
 
     private fun installScript() {
         val source = listOf("patches.js", "site.js").joinToString("\n") { file -> assets.open(file).bufferedReader().use { it.readText() } }
@@ -405,12 +409,17 @@ abstract class YouTubeActivity : Activity() {
         panel.show(tr("Настройки", "Settings"), "GreenTube $version", toggles.mapIndexed { i, (key, label) ->
             Panel.Item((if (settings.isOn(key)) "☑  " else "☐  ") + label, keepOpen = true) {
                 settings.set(key, !settings.isOn(key))
-                installScript()
-                page("config", pageConfig())
+                applyConfig()
                 onSettingsChanged()
                 settingsPage(toggles, extra, i)
             }
         } + extra, focus, back = { openPanel() })
+    }
+
+    /** Новые ограничения качества: для открытой страницы и для следующих. */
+    protected fun applyConfig() {
+        installScript()
+        page("config", pageConfig())
     }
 
     protected open fun onSettingsChanged() = Unit

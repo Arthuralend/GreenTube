@@ -99,11 +99,17 @@ function prune(value) {
 
 // WebView отвечает «поддерживаю AV1» и там, где декодировать его может только процессор.
 // Поэтому тяжёлые форматы отклоняем сами; H.264 есть всегда.
+// maxHeight — предел качества, smoothHeight — предел для видео 50–60 кадров/с (0 — без ограничений).
+const isTooBig = (width, height, fps) => {
+  const size = Math.min(width, height)
+  return Boolean((config.maxHeight && size > config.maxHeight) || (config.smoothHeight && fps > 30 && size > config.smoothHeight))
+}
 const isHeavy = (type) => {
   const text = String(type)
   if (!config.av1 && /av01/i.test(text)) return true
   if (!config.vp9 && /vp0?9/i.test(text)) return true
-  return Boolean(config.maxHeight) && Number(/height=(\d+)/.exec(text)?.[1] ?? 0) > config.maxHeight
+  const number = name => Number(new RegExp(`${name}=(\\d+)`).exec(text)?.[1] ?? 0)
+  return isTooBig(number('width') || Infinity, number('height'), number('framerate'))
 }
 let videoType = ''
 if (window.MediaSource) {
@@ -121,7 +127,7 @@ if (window.MediaCapabilities) {
   const { decodingInfo } = MediaCapabilities.prototype
   MediaCapabilities.prototype.decodingInfo = function (query) {
     const video = query?.video
-    if (video && (isHeavy(video.contentType) || (config.maxHeight && Math.min(video.width, video.height) > config.maxHeight))) {
+    if (video && (isHeavy(video.contentType) || isTooBig(video.width, video.height, video.framerate))) {
       return Promise.resolve({ supported: false, smooth: false, powerEfficient: false })
     }
     return decodingInfo.call(this, query)
@@ -139,7 +145,7 @@ function limitFormats(value) {
     if (!Array.isArray(formats)) continue
     const isVideo = format => /^video/.test(format.mimeType)
     const light = formats.filter(format => !isVideo(format) ||
-      (!isHeavy(format.mimeType) && !(config.maxHeight && Math.min(format.width, format.height) > config.maxHeight)))
+      (!isHeavy(format.mimeType) && !isTooBig(format.width, format.height, format.fps)))
     if (light.some(isVideo)) target.streamingData.adaptiveFormats = light
   }
 }
@@ -210,6 +216,31 @@ document.addEventListener('timeupdate', (event) => {
 
 // YouTube сбрасывает скорость на каждом новом видео — возвращаем выбранную.
 document.addEventListener('playing', () => { if (speed !== 1) applySpeed() }, true)
+
+// --- Качество по силам устройству ---------------------------------------------------------
+
+// Запасной путь, если YouTube всё же включил качество выше разрешённого.
+function enforceQuality(video) {
+  if (!config.maxHeight || config.maxHeight >= 1080 || Math.min(video.videoWidth, video.videoHeight) <= config.maxHeight) return
+  try { player()?.setPlaybackQualityRange?.('tiny', 'hd720') } catch { /* ignore */ }
+}
+
+// Теряется каждый двенадцатый кадр два раза подряд по 10 секунд — это качество устройству не по силам.
+const smooth = { total: 0, dropped: 0, height: 0, bad: 0, at: 0 }
+setInterval(() => {
+  const video = mainVideo()
+  if (!video || !isWatch() || adState !== null) return
+  enforceQuality(video)
+  const { totalVideoFrames: total = 0, droppedVideoFrames: dropped = 0 } = video.getVideoPlaybackQuality?.() ?? {}
+  const height = Math.min(video.videoWidth, video.videoHeight)
+  const frames = total - smooth.total
+  const whole = !video.paused && !video.seeking && video.readyState >= 3 && height === smooth.height && frames > 150 && performance.now() - smooth.at < 12_000
+  if (whole && height > 720 && speed <= 1) {
+    smooth.bad = (dropped - smooth.dropped) / frames > 1 / 12 ? smooth.bad + 1 : 0
+    if (smooth.bad === 2) { smooth.bad = 0; post('tooHeavy', { height }) }
+  } else smooth.bad = 0
+  Object.assign(smooth, { total, dropped, height, at: performance.now() })
+}, 10_000)
 
 // --- Состояние для приложения ----------------------------------------------------------
 

@@ -61,6 +61,16 @@ class Settings(context: Context) {
         get() = prefs.getInt("agent", 0)
         set(value) = prefs.edit().putInt("agent", value).apply()
 
+    /** Выбранное качество видео на ТВ, см. MainActivity. */
+    var quality: String
+        get() = prefs.getString("quality", "auto")!!
+        set(value) = prefs.edit().putString("quality", value).apply()
+
+    /** Приложение заметило, что 1080p устройству не по силам. */
+    var tooHeavy: Boolean
+        get() = prefs.getBoolean("tooHeavy", false)
+        set(value) = prefs.edit().putBoolean("tooHeavy", value).apply()
+
     var folder: String?
         get() = prefs.getString("folder", null)
         set(value) = prefs.edit().putString("folder", value).apply()

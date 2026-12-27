@@ -23,4 +23,14 @@ object Hardware {
         ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.totalMem shr 20
 
     fun glVersion(context: Context): String = context.getSystemService(ActivityManager::class.java).deviceConfigurationInfo.glEsVersion
+
+    /**
+     * Не успевает выводить Full HD через WebView: там каждый кадр проходит через видеочип.
+     * Это старые чипы без OpenGL ES 3 и приставки Xiaomi Mi Box (проверено пользователем).
+     */
+    fun isWeak(context: Context): Boolean {
+        val manager = context.getSystemService(ActivityManager::class.java)
+        return manager.isLowRamDevice || manager.deviceConfigurationInfo.reqGlEsVersion < 0x30000 ||
+            Build.MANUFACTURER.equals("Xiaomi", true) && Regex("mi ?box|tv box", RegexOption.IGNORE_CASE).containsMatchIn(Build.MODEL)
+    }
 }
