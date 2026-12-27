@@ -32,6 +32,10 @@ plays() { # видео действительно идёт: время меня�
   sleep 2; a="$(beat)"; sleep 4; b="$(beat)"
   if [[ "$a" != "$b" && "$b" == *playing ]]; then ok "$1 ($a → $b)"; else fail "$1 ($a → $b)"; fi
 }
+measure() { # имя: 8 секунд считаем кадры
+  curl -s "http://127.0.0.1:8099/mark?set=$1" >/dev/null; sleep "${2:-8}"
+  smooth="$(curl -s "http://127.0.0.1:8099/smooth?mark=$1")"; echo "ЗАМЕР $1: $smooth"
+}
 stands() { sleep 2; a="$(beat)"; if [[ "$a" == *paused ]]; then ok "$1"; else fail "$1 ($a)"; fi; }
 
 adb install -r -g "$1" >/dev/null
@@ -63,8 +67,13 @@ adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard; sleep 3
 tap 'Меню GreenTube'; expect "панель открылась" 'panel open: Тестовое видео' 5; sleep 1; shot 4-panel
 adb shell input keyevent BACK
 
+measure window
+# Замер включает сам переход в маленькое окно: зависает обычно он.
+curl -s "http://127.0.0.1:8099/mark?set=enter" >/dev/null; sleep 1
 adb shell input keyevent HOME
 expect "маленькое окно" 'pip: true' 8
+sleep 6; echo "ЗАМЕР enter: $(curl -s 'http://127.0.0.1:8099/smooth?mark=enter')"
+measure pip
 plays "в маленьком окне видео идёт"; shot 5-pip
 adb shell input keyevent SLEEP
 plays "при выключенном экране звук идёт"

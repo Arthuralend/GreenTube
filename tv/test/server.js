@@ -53,11 +53,32 @@ if (m) {
   p.append(v); document.getElementById('box').append(p)
   document.addEventListener('visibilitychange', () => { if (document.hidden) v.pause() })
   document.getElementById('full').onclick = () => p.requestFullscreen()
+  // Страница YouTube тяжёлая: при каждом изменении размера окна перевёрстываются тысячи элементов.
+  const feed = document.createElement('div')
+  for (let i = 0; i < 4000; i++) {
+    const card = feed.appendChild(document.createElement('div'))
+    card.style.cssText = 'display:inline-flex;width:48%;margin:1%'
+    for (const word of ['Название', 'ролика', String(i)]) card.appendChild(document.createElement('span')).textContent = word
+  }
+  document.body.append(feed)
+  // Плавность: сколько кадров показано, самый долгий перерыв между ними и сколько раз менялся размер.
+  let frames = 0, gap = 0, last = 0, resizes = 0, from = 0
+  const reset = () => { frames = 0; gap = 0; last = 0; resizes = 0; from = performance.now() }
+  const onFrame = now => { frames++; if (last) gap = Math.max(gap, now - last); last = now; v.requestVideoFrameCallback(onFrame) }
+  v.requestVideoFrameCallback(onFrame); addEventListener('resize', () => resizes++); reset()
+  setInterval(async () => {
+    const { mark } = await (await fetch('/mark')).json()
+    if (mark !== window.mark) { window.mark = mark; if (mark) reset() }
+    const seconds = (performance.now() - from) / 1000
+    fetch('/smooth?' + new URLSearchParams({ mark: window.mark, text: (frames / seconds).toFixed(1) + ' кадров/с, перерыв до ' + Math.round(gap) + ' мс, изменений размера ' + resizes }))
+  }, 500)
   setInterval(() => fetch('/beat?t=' + v.currentTime.toFixed(2) + '&p=' + (v.paused ? 1 : 0)), 1000)
 }
 fetch('/feed').then(r => r.json()).then(j => { window.feedJson = j })
 </script></body></html>`
 let beat = 'none'
+let mark = ''
+const smooth = {}
 
 http.createServer((req, res) => {
   const { pathname, searchParams } = new URL(req.url, 'http://x')
@@ -65,6 +86,8 @@ http.createServer((req, res) => {
   if (pathname === '/tv') return send('text/html; charset=utf-8', TV)
   if (pathname === '/' || pathname === '/watch') return send('text/html; charset=utf-8', MOBILE)
   if (pathname === '/beat') { beat = `${searchParams.get('t')} ${searchParams.get('p') === '1' ? 'paused' : 'playing'}`; return send('text/plain', '') }
+  if (pathname === '/mark') { if (searchParams.has('set')) mark = searchParams.get('set'); return send('application/json', JSON.stringify({ mark })) }
+  if (pathname === '/smooth') { if (searchParams.has('text')) smooth[searchParams.get('mark')] = searchParams.get('text'); return send('text/plain; charset=utf-8', smooth[searchParams.get('mark')] ?? '') }
   if (pathname === '/last') return send('text/plain', beat)
   if (pathname === '/clip') return send('text/html; charset=utf-8', `<!doctype html><title>Clip ${searchParams.get('v')}</title><video src="/clip.webm"></video>`)
   if (pathname === '/feed') return send('application/json', FEED)
