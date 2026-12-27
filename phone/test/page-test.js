@@ -43,14 +43,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })))
     assert.deepEqual(await page.evaluate(() => [document.hidden, document.visibilityState, document.querySelector('video').paused]), [false, 'visible', false])
 
-    // Картинка в картинке: видео занимает всё окно, остальное скрыто, потом всё возвращается.
-    const box = () => page.evaluate(() => { const r = document.querySelector('video').getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round) })
-    const before = await box()
-    await page.setViewportSize({ width: 320, height: 180 })
-    await command('pip', true); assert.deepEqual(await box(), [0, 0, 320, 180])
-    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('a')).visibility), 'hidden')
-    await page.setViewportSize({ width: 412, height: 800 })
-    await command('pip', false); assert.deepEqual(await box(), before)
+    // Картинка в картинке: приложению сообщают, где видео (640×360 в элементе 412×231).
+    const { rect } = (await messages()).filter(m => m.type === 'rect').at(-1)
+    const box = await page.evaluate(() => { const r = document.querySelector('video').getBoundingClientRect(); return [r.x / innerWidth, r.y / innerHeight, r.width / innerWidth, r.height / innerHeight] })
+    rect.forEach((value, i) => assert.ok(Math.abs(value - box[i]) < 0.01, `rect ${rect} ≠ ${box}`))
 
     await command('seekTo', 40); assert.ok(await page.evaluate(() => document.querySelector('video').currentTime) >= 40)
     await sleep(700); assert.ok((await messages()).filter(m => m.type === 'state').at(-1).time >= 40)

@@ -72,7 +72,9 @@ measure window
 curl -s "http://127.0.0.1:8099/mark?set=enter" >/dev/null; sleep 1
 adb shell input keyevent HOME
 expect "маленькое окно" 'pip: true' 8
-sleep 6; echo "ЗАМЕР enter: $(curl -s 'http://127.0.0.1:8099/smooth?mark=enter')"
+sleep 6; smooth="$(curl -s 'http://127.0.0.1:8099/smooth?mark=enter')"
+if [[ "$smooth" == *"размера 0" ]]; then ok "страница не перевёрстывается"; else fail "страница перевёрстывается"; fi
+echo "ЗАМЕР enter: $(curl -s 'http://127.0.0.1:8099/smooth?mark=enter')"
 measure pip
 plays "в маленьком окне видео идёт"; shot 5-pip
 adb shell input keyevent SLEEP

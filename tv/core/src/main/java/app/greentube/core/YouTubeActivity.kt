@@ -61,6 +61,7 @@ abstract class YouTubeActivity : Activity() {
     protected open fun createChromeClient(): WebChromeClient = ChromeClient()
     protected open fun onPageLoaded(uri: Uri) = Unit
     protected open fun onStateChanged(message: JSONObject) = Unit
+    protected open fun onSiteMessage(message: JSONObject) = Unit
     protected open fun openExternal(uri: Uri) = Unit
 
     protected val main = Handler(Looper.getMainLooper())
@@ -177,12 +178,17 @@ abstract class YouTubeActivity : Activity() {
     }
 
     private val hideToast = Runnable { toast.animate().alpha(0f).setDuration(200).start() }
+    /** В маленьком окне подсказка закрыла бы всё видео. */
+    protected var hideToasts = false
+        set(value) { field = value; if (value) toast.visibility = View.GONE }
+
     protected fun showToast(text: String, ms: Long = 3000) {
         toast.text = text
         toast.animate().cancel()
         toast.alpha = 1f
         main.removeCallbacks(hideToast)
         main.postDelayed(hideToast, ms)
+        toast.visibility = if (hideToasts) View.GONE else View.VISIBLE
         testLog("toast: $text")
     }
 
@@ -338,6 +344,7 @@ abstract class YouTubeActivity : Activity() {
             "adSkipped" -> showToast(tr("Реклама пропущена", "Ad skipped"))
             "position" -> showToast(formatTime(message.getDouble("time")) + " / " + formatTime(message.getDouble("duration")), 1500)
             "exit" -> finish()
+            else -> onSiteMessage(message)
         }
     }
 

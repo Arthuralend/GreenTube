@@ -15,7 +15,6 @@ Object.assign(commands, {
     else history.back()
   },
   seekTo: time => seekTo(time),
-  pip: on => setPip(on),
 })
 
 // --- Звук в фоне -------------------------------------------------------------------
@@ -31,16 +30,28 @@ setInterval(() => { if ('_lact' in window) window._lact = Date.now() }, 60_000)
 
 // --- Картинка в картинке --------------------------------------------------------------
 
-// В маленьком окне оставляем только само видео.
-const style = document.createElement('style')
-style.textContent = `
-  html.greentube-pip, html.greentube-pip body { background: #000 !important; overflow: hidden !important }
-  html.greentube-pip body * { visibility: hidden !important }
-  html.greentube-pip .greentube-pip-parent { transform: none !important; filter: none !important; contain: none !important;
-    clip-path: none !important; overflow: visible !important; will-change: auto !important; perspective: none !important; z-index: 2147483647 !important }
-  html.greentube-pip video.greentube-pip-video { visibility: visible !important; position: fixed !important; inset: 0 !important;
-    width: 100vw !important; height: 100vh !important; object-fit: contain !important; transform: none !important; margin: 0 !important }
-`
+// В маленьком окне приложение не меняет размер страницы, а приближает её к видео.
+// Для этого ему нужно знать, где видео: доли от ширины и высоты окна.
+let lastRect = ''
+setInterval(() => {
+  const video = isWatch() ? mainVideo() : null
+  if (!video?.videoWidth) return
+  const box = video.getBoundingClientRect()
+  if (!box.width || !box.height) return
+  // Без чёрных полей, которые бывают внутри самого элемента.
+  const scale = Math.min(box.width / video.videoWidth, box.height / video.videoHeight)
+  const width = video.videoWidth * scale
+  const height = video.videoHeight * scale
+  const rect = [
+    (box.x + (box.width - width) / 2) / innerWidth, (box.y + (box.height - height) / 2) / innerHeight,
+    width / innerWidth, height / innerHeight,
+  ].map(value => Number(value.toFixed(4)))
+  const text = rect.join()
+  if (text !== lastRect) { lastRect = text; post('rect', { rect }) }
+}, 300)
+
+// --- Реклама ------------------------------------------------------------------------------
+
 // Рекламные карточки, которые сайт вставил не из ответов сервера. Только сами карточки, не секции с роликами.
 const adStyle = document.createElement('style')
 adStyle.textContent = `ytm-promoted-sparkles-web-renderer, ytm-promoted-sparkles-text-search-renderer, ytm-promoted-video-renderer,
@@ -48,19 +59,8 @@ adStyle.textContent = `ytm-promoted-sparkles-web-renderer, ytm-promoted-sparkles
 
 function installStyles() {
   if (!document.documentElement) return
-  if (!style.isConnected) (document.head ?? document.documentElement).append(style)
   if (config.adblock && !adStyle.isConnected) (document.head ?? document.documentElement).append(adStyle)
   if (!config.adblock) adStyle.remove()
 }
 document.addEventListener('DOMContentLoaded', installStyles)
 setInterval(installStyles, 1000)
-
-function setPip(on) {
-  installStyles()
-  for (const node of document.querySelectorAll('.greentube-pip-parent')) node.classList.remove('greentube-pip-parent')
-  const video = mainVideo()
-  document.documentElement.classList.toggle('greentube-pip', Boolean(on && video))
-  if (!on || !video) return
-  video.classList.add('greentube-pip-video')
-  for (let node = video.parentElement; node && node !== document.body; node = node.parentElement) node.classList.add('greentube-pip-parent')
-}

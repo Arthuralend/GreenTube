@@ -14,6 +14,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.media.MediaMetadata
@@ -43,6 +44,7 @@ import app.greentube.core.*
 import org.json.JSONObject
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * GreenTube для телефона: мобильный YouTube с «патчами», зелёная кнопка с панелью, звук в фоне
@@ -83,6 +85,7 @@ class MainActivity : YouTubeActivity() {
         super.onCreate(state)
         addButton()
         if (!started) return
+        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> zoomToVideo() }
         web.setRendererPriorityPolicyIfSupported()
         web.setOnLongClickListener { onLongPress() }
         PlaybackService.createChannel(this)
@@ -263,7 +266,9 @@ class MainActivity : YouTubeActivity() {
         }
 
         override fun onHideCustomView() {
-            root.removeView(fullscreen ?: return)
+            val view = fullscreen ?: return
+            frozen -= view
+            root.removeView(view)
             fullscreen = null
             fullscreenDone = null
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -289,12 +294,64 @@ class MainActivity : YouTubeActivity() {
 
     // --- Картинка в картинке -----------------------------------------------------------------------
 
+    /** Где видео на странице: доли от её размера (x, y, ширина, высота). */
+    private var videoRect = RectF(0f, 0f, 1f, 1f)
+    private var pipRatio: Rational? = null
+    private var pipAuto = false
+    /** Закреплённые виды: страница и, если есть, полноэкранное видео. */
+    private var frozen = listOf<View>()
+
+    override fun onSiteMessage(message: JSONObject) {
+        val rect = message.optJSONArray("rect") ?: return
+        val (x, y, w, h) = List(4) { rect.getDouble(it).toFloat() }
+        videoRect = RectF(x, y, x + w, y + h)
+        zoomToVideo()
+    }
+
+    /**
+     * Перед маленьким окном закрепляем размер страницы. Если её сжать, YouTube заново верстает
+     * всё под крошечный экран и переключает качество, и видео зависает.
+     */
+    private fun freezePage() {
+        if (frozen.isNotEmpty() || web.width == 0) return
+        frozen = listOfNotNull(web, fullscreen)
+        for (view in frozen) view.layoutParams = FrameLayout.LayoutParams(view.width, view.height, Gravity.TOP or Gravity.START)
+    }
+
+    private fun unfreezePage() {
+        for (view in frozen) {
+            view.layoutParams = FrameLayout.LayoutParams(-1, -1)
+            view.scaleX = 1f; view.scaleY = 1f; view.translationX = 0f; view.translationY = 0f
+        }
+        frozen = emptyList()
+    }
+
+    /** Приближаем закреплённую страницу так, чтобы видео заняло всё маленькое окно. */
+    private fun zoomToVideo() {
+        val view = fullscreen ?: web
+        if (view !in frozen || !inPip || root.width == 0) return
+        val page = view.layoutParams
+        val width = videoRect.width() * page.width
+        val height = videoRect.height() * page.height
+        if (width < 1 || height < 1) return
+        val scale = maxOf(root.width / width, root.height / height)
+        view.pivotX = 0f; view.pivotY = 0f
+        view.scaleX = scale; view.scaleY = scale
+        view.translationX = root.width / 2f - videoRect.centerX() * page.width * scale
+        view.translationY = root.height / 2f - videoRect.centerY() * page.height * scale
+    }
+
     private fun pipParams(): PictureInPictureParams? {
         if (Build.VERSION.SDK_INT < 26) return null
         // Система принимает пропорции только от 1:2,39 до 2,39:1.
-        val ratio = (width.toDouble() / height).coerceIn(0.42, 2.38)
-        return PictureInPictureParams.Builder().setAspectRatio(Rational((ratio * 1000).toInt(), 1000)).apply {
-            if (Build.VERSION.SDK_INT >= 31) setAutoEnterEnabled(playing && settings.isOn(Settings.PIP)).setSeamlessResizeEnabled(true)
+        val ratio = Rational((width.toDouble() / height).coerceIn(0.42, 2.38).times(20).roundToInt(), 20)
+        val auto = playing && settings.isOn(Settings.PIP)
+        // У разных качеств пропорции чуть отличаются (426×240 и 1920×1080): лишний раз окно не трогаем.
+        if (ratio == pipRatio && auto == pipAuto) return null
+        pipRatio = ratio
+        pipAuto = auto
+        return PictureInPictureParams.Builder().setAspectRatio(ratio).apply {
+            if (Build.VERSION.SDK_INT >= 31) setAutoEnterEnabled(auto).setSeamlessResizeEnabled(true)
         }.build()
     }
 
@@ -303,7 +360,11 @@ class MainActivity : YouTubeActivity() {
     }
 
     private fun enterPip() {
-        if (Build.VERSION.SDK_INT >= 26) runCatching { enterPictureInPictureMode(pipParams()!!) }
+        if (Build.VERSION.SDK_INT < 26) return
+        updatePip()
+        freezePage()
+        @Suppress("DEPRECATION") runCatching { enterPictureInPictureMode() }
+        main.postDelayed({ if (!inPip) unfreezePage() }, 1500)
     }
 
     override fun onUserLeaveHint() {
@@ -314,7 +375,8 @@ class MainActivity : YouTubeActivity() {
     override fun onPictureInPictureModeChanged(active: Boolean, config: Configuration) {
         super.onPictureInPictureModeChanged(active, config)
         if (active) panel.close()
-        if (fullscreen == null) page("pip", active)
+        if (active) { freezePage(); zoomToVideo() } else unfreezePage()
+        hideToasts = active
         updateButton()
         testLog("pip: $active")
         // Маленькое окно закрыли крестиком.
@@ -406,6 +468,17 @@ class MainActivity : YouTubeActivity() {
     override fun onStart() {
         super.onStart()
         stopped = false
+    }
+
+    override fun onPause() {
+        // Дальше может быть маленькое окно: размер страницы закрепляем до того, как оно сожмётся.
+        if (started && canPip && playing && settings.isOn(Settings.PIP)) freezePage()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!inPip) unfreezePage()
     }
 
     override fun onStop() {
