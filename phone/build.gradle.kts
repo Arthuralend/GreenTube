@@ -11,8 +11,8 @@ android {
         applicationId = "app.greentube.phone"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
         // Все телефоны последних лет — arm64. Для проверки на эмуляторе: -Pemulator.
         ndk { abiFilters += if (project.hasProperty("emulator")) listOf("x86", "x86_64") else listOf("arm64-v8a") }
     }

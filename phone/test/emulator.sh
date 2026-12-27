@@ -40,6 +40,7 @@ adb shell settings put system accelerometer_rotation 0
 # Подсказка системы о полном экране перехватила бы «Назад».
 adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell dumpsys webviewupdate | grep -i "current webview" || true
+adb shell input keyevent HOME; sleep 2; adb shell input swipe 540 1900 540 500 300; sleep 3; shot 0-icon
 adb logcat -c
 adb shell am start -W -n "$act" --es testServer http://10.0.2.2:8099 >/dev/null
 expect "страница открылась" '"type":"ready"' 60
