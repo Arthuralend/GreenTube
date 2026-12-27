@@ -71,7 +71,8 @@ class MainActivity : YouTubeActivity() {
 
     override fun createWebView() = BackgroundWebView(this) { playing && settings.isOn(Settings.BACKGROUND) }
     override fun createPanel() = Panel(this, sheet = true) { updateButton() }
-    override fun createChromeClient(): WebChromeClient = FullscreenClient()
+    private val chrome by lazy { FullscreenClient() }
+    override fun createChromeClient(): WebChromeClient = chrome
     override fun videoUrl(id: String) = "$site/watch?v=$id"
 
     override fun openExternal(uri: Uri) {
@@ -141,6 +142,8 @@ class MainActivity : YouTubeActivity() {
     }
 
     override fun onNewIntent(intent: Intent) {
+        // Простое возвращение в приложение полный экран не закрывает, а ссылка и «Поделиться» — да.
+        if (intent.action != Intent.ACTION_MAIN) exitFullscreen()
         super.onNewIntent(intent)
         if (started) handleShared(intent)
     }
@@ -236,7 +239,7 @@ class MainActivity : YouTubeActivity() {
     override fun onBackPressed() {
         when {
             panel.isOpen -> panel.back()
-            fullscreen != null -> fullscreenDone?.onCustomViewHidden()
+            fullscreen != null -> exitFullscreen()
             web.canGoBack() -> web.goBack()
             playing -> moveTaskToBack(true)
             else -> @Suppress("DEPRECATION") super.onBackPressed()
@@ -268,6 +271,12 @@ class MainActivity : YouTubeActivity() {
             updateButton()
             testLog("fullscreen: off")
         }
+    }
+
+    private fun exitFullscreen() {
+        val done = fullscreenDone ?: return
+        chrome.onHideCustomView()
+        done.onCustomViewHidden()
     }
 
     private fun bars(visible: Boolean) {
@@ -401,9 +410,18 @@ class MainActivity : YouTubeActivity() {
 
     override fun onStop() {
         stopped = true
-        if (started && !(playing && settings.isOn(Settings.BACKGROUND))) {
-            page("pause")
-            web.onPause()
+        if (started) {
+            if (playing && settings.isOn(Settings.BACKGROUND)) {
+                if (fullscreen != null) {
+                    // Полноэкранное видео рисует сам WebView и при скрытом окне его останавливает.
+                    exitFullscreen()
+                    wake()
+                    page("play")
+                }
+            } else {
+                page("pause")
+                web.onPause()
+            }
         }
         super.onStop()
     }

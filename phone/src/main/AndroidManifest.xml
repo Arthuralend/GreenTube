@@ -51,12 +51,12 @@
             </intent-filter>
         </activity>
 
-        <activity android:name="app.greentube.core.DownloadsActivity" android:exported="false" android:theme="@style/GreenTube.Dark" />
+        <activity android:name="app.greentube.core.DownloadsActivity" android:exported="false" android:theme="@style/GreenTubeDark" />
         <activity
             android:name="app.greentube.core.PlayerActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout|uiMode|density"
             android:exported="false"
-            android:theme="@style/GreenTube.Player" />
+            android:theme="@style/GreenTubePlayer" />
 
         <service android:name="app.greentube.core.DownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
         <service android:name="app.greentube.core.LocalPlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback">

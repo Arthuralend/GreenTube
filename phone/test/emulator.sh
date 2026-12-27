@@ -37,6 +37,8 @@ stands() { sleep 2; a="$(beat)"; if [[ "$a" == *paused ]]; then ok "$1"; else fa
 adb install -r -g "$1" >/dev/null
 adb shell cmd locale set-app-locales "$pkg" --user current --locales ru || true
 adb shell settings put system accelerometer_rotation 0
+# Подсказка системы о полном экране перехватила бы «Назад».
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell dumpsys webviewupdate | grep -i "current webview" || true
 adb logcat -c
 adb shell am start -W -n "$act" --es testServer http://10.0.2.2:8099 >/dev/null
@@ -53,6 +55,9 @@ expect "полный экран" 'fullscreen: on' 5; sleep 2; shot 3-fullscreen
 adb shell input keyevent BACK
 expect "выход из полного экрана" 'fullscreen: off' 5
 sleep 2
+adb logcat -c; tap Fullscreen; expect "снова полный экран" 'fullscreen: on' 5
+adb shell input keyevent SLEEP; plays "экран выключен из полного экрана, звук идёт"
+adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard; sleep 3
 
 tap 'Меню GreenTube'; expect "панель открылась" 'panel open: Тестовое видео' 5; sleep 1; shot 4-panel
 adb shell input keyevent BACK
@@ -77,7 +82,7 @@ if adb shell ls -la /sdcard/Download/GreenTube | tee /dev/stderr | grep -q webm;
 tap 'Меню GreenTube'; tap 'Мои загрузки'; sleep 1; shot 8-downloads
 tap 'Clip '; sleep 4; shot 9-player
 adb shell input keyevent HOME; sleep 4
-if adb shell dumpsys media_session | grep -A12 "$pkg" | grep -qE "state=(PlaybackState \{state=)?(PLAYING|3)"; then ok "скачанное играет в фоне"; else fail "скачанное не играет в фоне"; adb shell dumpsys media_session | grep -E "package=|state=" | head; fi
+if adb shell dumpsys media_session | grep -A12 'androidx.media3.session' | grep -qE "state=(PlaybackState \{state=)?(PLAYING|3)"; then ok "скачанное играет в фоне"; else fail "скачанное не играет в фоне"; adb shell dumpsys media_session | grep -E "package=|state=" | head; fi
 
 if adb logcat -d -b crash | grep -q "$pkg"; then fail "приложение падало"; adb logcat -d -b crash | tail -40; fi
 if [[ $failed != 0 ]]; then

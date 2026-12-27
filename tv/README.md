@@ -61,9 +61,9 @@ GitHub: Actions → **Build GreenTube for Android TV** → Run workflow → фа
 Ключ подписи `app/greentube-tv.p12` лежит в репозитории намеренно, чтобы новые версии
 ставились поверх старых. Он не секретный: ставьте APK только из источника, которому доверяете.
 
-Как устроено: `MainActivity.kt` — WebView с `youtube.com/tv`, пульт и панель;
-`assets/page.js` — патчи страницы; `Downloads.kt` — yt-dlp и ffmpeg; `Api.kt` — SponsorBlock
-и дизлайки. Тесты в `test/` работают на странице-заглушке и к YouTube не обращаются.
+Как устроено: `app` — пульт и то, что нужно только ТВ-версии YouTube; `core` — общее с
+[версией для телефона](../phone/README.md): WebView, патчи страницы (`patches.js`), панель,
+скачивание через yt-dlp и ffmpeg, SponsorBlock и дизлайки. Тесты в `test/` работают на странице-заглушке и к YouTube не обращаются.
 
 Скачивание использует [youtubedl-android](https://github.com/yausername/youtubedl-android)
 (GPL-3.0), поэтому приложение для ТВ распространяется на условиях GPL-3.0.
