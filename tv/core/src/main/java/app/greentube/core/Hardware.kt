@@ -23,10 +23,4 @@ object Hardware {
         ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.totalMem shr 20
 
     fun glVersion(context: Context): String = context.getSystemService(ActivityManager::class.java).deviceConfigurationInfo.glEsVersion
-
-    /** Слабая приставка: старый видеочип без OpenGL ES 3 (Mali-450 в Mi Box) или мало памяти. */
-    fun isWeak(context: Context): Boolean {
-        val manager = context.getSystemService(ActivityManager::class.java)
-        return manager.isLowRamDevice || manager.deviceConfigurationInfo.reqGlEsVersion < 0x30000 || memoryMb(context) < 1600
-    }
 }

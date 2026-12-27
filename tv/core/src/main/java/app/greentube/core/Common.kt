@@ -49,11 +49,11 @@ fun formatCount(n: Long): String {
     }
 }
 
-class Settings(private val context: Context) {
+class Settings(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
-    /** Всё включено, пока не выключили; облегчённый режим — только на слабых устройствах. */
-    fun isOn(key: String) = prefs.getBoolean(key, key != LIGHT || Hardware.isWeak(context))
+    /** Всё включено, пока не выключили; облегчённый режим — наоборот. */
+    fun isOn(key: String) = prefs.getBoolean(key, key != LIGHT)
     fun set(key: String, value: Boolean) = prefs.edit().putBoolean(key, value).apply()
 
     /** Номер варианта, которым ТВ-версия представляется YouTube. */

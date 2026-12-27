@@ -24,6 +24,11 @@ jobs:
           name: GreenTube-TV
           path: tv/out/*.apk
           retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GreenTube-TV-32bit
+          path: tv/out/*-32bit.apk
+          retention-days: 30
 
   test:
     runs-on: ubuntu-latest
