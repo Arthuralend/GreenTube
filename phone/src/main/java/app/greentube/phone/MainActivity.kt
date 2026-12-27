@@ -226,7 +226,7 @@ class MainActivity : YouTubeActivity() {
             add(sleepItem())
             add(Panel.Item(tr("🔄  Обновить страницу", "🔄  Reload page")) { web.reload() })
             add(Panel.Item(tr("🏠  Главная YouTube", "🏠  YouTube home")) { loadHome() })
-            add(Panel.Item(tr("⚙  Настройки", "⚙  Settings"), keepOpen = true) { settingsPage(commonToggles() + phoneToggles()) })
+            add(Panel.Item(tr("⚙  Настройки", "⚙  Settings"), keepOpen = true) { settingsPage(commonToggles() + phoneToggles(), listOf(diagnosticsItem())) })
         }, focus)
         updateButton()
     }

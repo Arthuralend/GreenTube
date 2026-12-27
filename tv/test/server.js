@@ -33,6 +33,30 @@ function route() {
   draw()
 }
 addEventListener('hashchange', route); route()
+// Что WebView отвечает сам (во фрейме патчей нет) и что видит YouTube.
+const frame = document.body.appendChild(document.createElement('iframe')); frame.style.display = 'none'
+const AV1 = 'video/mp4; codecs="av01.0.08M.08"'
+fetch('/report?' + new URLSearchParams({ text: 'AV1 у WebView: ' + frame.contentWindow.MediaSource.isTypeSupported(AV1) + ', после патча: ' + MediaSource.isTypeSupported(AV1) +
+  '; плотность у WebView: ' + frame.contentWindow.devicePixelRatio + ', после патча: ' + devicePixelRatio + '; страница ' + innerWidth + 'x' + innerHeight }))
+// Лента с обложками, которая едет, как при листании пультом.
+function scrollTest() {
+  const wall = document.body.appendChild(document.createElement('div'))
+  wall.style.cssText = 'position:fixed;top:0;left:0;width:9000px;display:flex;flex-wrap:wrap;background:#0f0f0f'
+  for (let i = 0; i < 120; i++) {
+    const card = wall.appendChild(document.createElement('div'))
+    card.style.cssText = 'width:420px;height:330px;margin:12px;border-radius:24px;box-shadow:0 8px 40px #000;font-size:28px;background:linear-gradient(' + i * 37 + 'deg,hsl(' + i * 40 + ',70%,45%),hsl(' + (i * 40 + 90) + ',70%,25%))'
+    card.textContent = 'Название ролика номер ' + i
+  }
+  let frames = 0, start = performance.now(), last = start, gap = 0
+  requestAnimationFrame(function step(now) {
+    frames++; gap = Math.max(gap, now - last); last = now
+    wall.style.transform = 'translate(' + -((now - start) * 0.9 % 5000) + 'px,' + -((now - start) * 0.2 % 1500) + 'px)'
+    if (now - start < 8000) return requestAnimationFrame(step)
+    wall.remove()
+    fetch('/report?' + new URLSearchParams({ text: 'листание: ' + (frames * 1000 / (now - start)).toFixed(1) + ' кадров/с, перерыв до ' + Math.round(gap) + ' мс' }))
+  })
+}
+if (!location.hash) setTimeout(scrollTest, 3000)
 fetch('/feed').then(r => r.json()).then(j => { window.feedJson = j })
 fetch('/feed').then(r => r.text()).then(t => { window.feedText = JSON.parse(t) })
 </script></body></html>`
@@ -78,6 +102,7 @@ fetch('/feed').then(r => r.json()).then(j => { window.feedJson = j })
 </script></body></html>`
 let beat = 'none'
 let mark = ''
+let reports = []
 const smooth = {}
 
 http.createServer((req, res) => {
@@ -88,6 +113,7 @@ http.createServer((req, res) => {
   if (pathname === '/beat') { beat = `${searchParams.get('t')} ${searchParams.get('p') === '1' ? 'paused' : 'playing'}`; return send('text/plain', '') }
   if (pathname === '/mark') { if (searchParams.has('set')) mark = searchParams.get('set'); return send('application/json', JSON.stringify({ mark })) }
   if (pathname === '/smooth') { if (searchParams.has('text')) smooth[searchParams.get('mark')] = searchParams.get('text'); return send('text/plain; charset=utf-8', smooth[searchParams.get('mark')] ?? '') }
+  if (pathname === '/report') { if (searchParams.has('text')) { reports.push(searchParams.get('text')); return send('text/plain', '') } const all = reports.join('\n'); reports = []; return send('text/plain; charset=utf-8', all) }
   if (pathname === '/last') return send('text/plain', beat)
   if (pathname === '/clip') return send('text/html; charset=utf-8', `<!doctype html><title>Clip ${searchParams.get('v')}</title><video src="/clip.webm"></video>`)
   if (pathname === '/feed') return send('application/json', FEED)

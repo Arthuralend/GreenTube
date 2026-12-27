@@ -39,6 +39,14 @@ const commands = {
   seek: delta => seekTo((mainVideo()?.currentTime ?? 0) + delta),
   seekPercent: percent => seekTo((mainVideo()?.duration ?? 0) * percent / 100),
   speed: (value) => { speed = value; applySpeed() },
+  stats: () => {
+    const video = mainVideo()
+    const quality = video?.getVideoPlaybackQuality?.()
+    post('stats', {
+      codec: /codecs="?([^";]+)/.exec(videoType)?.[1] ?? '', width: video?.videoWidth ?? 0, height: video?.videoHeight ?? 0,
+      frames: quality?.totalVideoFrames ?? 0, dropped: quality?.droppedVideoFrames ?? 0, page: `${innerWidth}×${innerHeight} ×${devicePixelRatio}`,
+    })
+  },
   config: next => Object.assign(config, next),
 }
 
@@ -87,8 +95,58 @@ function prune(value) {
   return value
 }
 
+// --- 2. Форматы видео, которые устройству по силам ------------------------------------------
+
+// WebView отвечает «поддерживаю AV1» и там, где декодировать его может только процессор.
+// Поэтому тяжёлые форматы отклоняем сами; H.264 есть всегда.
+const isHeavy = (type) => {
+  const text = String(type)
+  if (!config.av1 && /av01/i.test(text)) return true
+  if (!config.vp9 && /vp0?9/i.test(text)) return true
+  return Boolean(config.maxHeight) && Number(/height=(\d+)/.exec(text)?.[1] ?? 0) > config.maxHeight
+}
+let videoType = ''
+if (window.MediaSource) {
+  const { isTypeSupported } = MediaSource
+  MediaSource.isTypeSupported = type => !isHeavy(type) && isTypeSupported.call(MediaSource, type)
+  const { addSourceBuffer } = MediaSource.prototype
+  MediaSource.prototype.addSourceBuffer = function (type) {
+    if (/^video/i.test(type)) videoType = type
+    return addSourceBuffer.call(this, type)
+  }
+}
+const { canPlayType } = HTMLMediaElement.prototype
+HTMLMediaElement.prototype.canPlayType = function (type) { return isHeavy(type) ? '' : canPlayType.call(this, type) }
+if (window.MediaCapabilities) {
+  const { decodingInfo } = MediaCapabilities.prototype
+  MediaCapabilities.prototype.decodingInfo = function (query) {
+    const video = query?.video
+    if (video && (isHeavy(video.contentType) || (config.maxHeight && Math.min(video.width, video.height) > config.maxHeight))) {
+      return Promise.resolve({ supported: false, smooth: false, powerEfficient: false })
+    }
+    return decodingInfo.call(this, query)
+  }
+}
+
+/** То же для списка качеств в ответе плеера. Если ничего лёгкого в нём нет, оставляем как было. */
+function limitFormats(value) {
+  if (Array.isArray(value)) {
+    if (value.length < 16) value.forEach(limitFormats)
+    return
+  }
+  for (const target of [value, value?.playerResponse]) {
+    const formats = target?.streamingData?.adaptiveFormats
+    if (!Array.isArray(formats)) continue
+    const isVideo = format => /^video/.test(format.mimeType)
+    const light = formats.filter(format => !isVideo(format) ||
+      (!isHeavy(format.mimeType) && !(config.maxHeight && Math.min(format.width, format.height) > config.maxHeight)))
+    if (light.some(isVideo)) target.streamingData.adaptiveFormats = light
+  }
+}
+
 JSON.parse = function parse(...args) {
   const result = originalParse.apply(this, args)
+  try { limitFormats(result) } catch { /* ignore */ }
   if (config.adblock) {
     try {
       prune(result)
@@ -105,7 +163,7 @@ for (const name of ['ytInitialPlayerResponse', 'playerResponse']) {
   let stored
   try {
     Object.defineProperty(window, name, {
-      configurable: true, get: () => stored, set: (value) => { stored = config.adblock ? prune(value) : value },
+      configurable: true, get: () => stored, set: (value) => { limitFormats(value); stored = config.adblock ? prune(value) : value },
     })
   } catch { /* ignore */ }
 }
@@ -126,7 +184,7 @@ setInterval(() => {
   }
 }, 250)
 
-// --- 2. SponsorBlock ---------------------------------------------------------------
+// --- 3. SponsorBlock ---------------------------------------------------------------
 
 let segments = { videoId: null, list: [], skipped: new Set() }
 if (bridge) {

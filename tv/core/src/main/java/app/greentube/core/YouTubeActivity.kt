@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -44,6 +45,9 @@ abstract class YouTubeActivity : Activity() {
     protected abstract var site: String
     protected abstract val homePath: String
     protected abstract val userAgent: String
+
+    /** Выше какого качества видео не просить; 0 — не ограничивать. */
+    protected open val maxVideoHeight = 0
 
     /** Где ещё, кроме [site], нужны патчи. */
     protected open val otherSites: Set<String> = emptySet()
@@ -276,6 +280,7 @@ abstract class YouTubeActivity : Activity() {
     private fun pageConfig() = JSONObject()
         .put("adblock", settings.isOn(Settings.ADBLOCK))
         .put("sponsorBlock", settings.isOn(Settings.SPONSORBLOCK))
+        .put("av1", Hardware.av1).put("vp9", Hardware.vp9).put("maxHeight", maxVideoHeight)
 
     private fun installScript() {
         val source = listOf("patches.js", "site.js").joinToString("\n") { file -> assets.open(file).bufferedReader().use { it.readText() } }
@@ -344,6 +349,7 @@ abstract class YouTubeActivity : Activity() {
             "adSkipped" -> showToast(tr("Реклама пропущена", "Ad skipped"))
             "position" -> showToast(formatTime(message.getDouble("time")) + " / " + formatTime(message.getDouble("duration")), 1500)
             "exit" -> finish()
+            "stats" -> showDiagnostics(message)
             else -> onSiteMessage(message)
         }
     }
@@ -414,6 +420,29 @@ abstract class YouTubeActivity : Activity() {
         Settings.SPONSORBLOCK to tr("Пропускать спонсорские вставки", "Skip sponsored segments"),
         Settings.DISLIKES to tr("Показывать дизлайки в панели", "Show dislikes in the panel"),
     )
+
+    protected fun diagnosticsItem() = Panel.Item(tr("ℹ  Диагностика", "ℹ  Diagnostics"), keepOpen = true) { page("stats") }
+
+    /** Сведения, по которым видно, почему видео тормозит. */
+    private fun showDiagnostics(stats: JSONObject) {
+        val yes = { ok: Boolean -> if (ok) tr("да", "yes") else tr("нет", "no") }
+        val frames = stats.optInt("frames")
+        val dropped = stats.optInt("dropped")
+        val lines = listOf(
+            "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}",
+            "WebView " + WebViewCompat.getCurrentWebViewPackage(this)?.versionName,
+            "OpenGL ES ${Hardware.glVersion(this)} · ${Hardware.memoryMb(this)} " + tr("МБ", "MB"),
+            tr("Аппаратно: VP9 — ", "Hardware: VP9 — ") + yes(Hardware.vp9) + ", AV1 — " + yes(Hardware.av1),
+            tr("Экран: ", "Screen: ") + "${root.width}×${root.height}, " + tr("страница: ", "page: ") + "${web.width}×${web.height} / ${stats.optString("page")}",
+            if (frames == 0) tr("Видео: не играет", "Video: not playing")
+            else tr("Видео: ", "Video: ") + "${stats.optInt("width")}×${stats.optInt("height")} ${stats.optString("codec")}",
+            tr("Пропущено кадров: ", "Dropped frames: ") + "$dropped / $frames" + if (frames > 0) " (${dropped * 100 / frames}%)" else "",
+        )
+        panel.show(tr("Диагностика", "Diagnostics"), lines.joinToString("\n"), listOf(
+            Panel.Item(tr("Обновить", "Refresh"), keepOpen = true) { page("stats") },
+        ), back = { openPanel() })
+        testLog("diagnostics: ${lines.joinToString(" | ")}")
+    }
 
     private val sleep = Runnable {
         sleepAt = 0

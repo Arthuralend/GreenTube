@@ -25,6 +25,10 @@ Object.assign(commands, {
 // Пункт «Выйти» в самом YouTube закрывает окно — закрываем приложение.
 window.close = () => post('exit')
 
+// WebView на ТВ сообщает двойную плотность экрана, и YouTube считает экран 1080p экраном 4K:
+// присылает видео вчетверо тяжелее, которое тут же приходится уменьшать обратно.
+Object.defineProperty(window, 'devicePixelRatio', { get: () => (config.maxHeight || 1080) / 1080 })
+
 // Интерфейс рассчитан на 1920×1080, а WebView на ТВ сообщает странице вдвое меньше.
 function fixViewport() {
   if (!document.head) return

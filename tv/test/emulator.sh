@@ -32,6 +32,11 @@ adb shell dumpsys webviewupdate | grep -i "current webview" || true
 adb logcat -c
 adb shell am start -W -n "$pkg/app.greentube.tv.MainActivity" --es testServer http://10.0.2.2:8099
 expect "страница открылась" '"type":"ready"' 60
+report() { for _ in $(seq 25); do sleep 1; text="$(curl -s http://127.0.0.1:8099/report)"; [[ -n "$text" ]] && echo "ЗАМЕР $1: ${text//$'\n'/; }"; [[ "$text" == *листание* ]] && return; done; }
+report "1080p"
+adb shell am force-stop "$pkg"
+adb shell am start -W -n "$pkg/app.greentube.tv.MainActivity" --es testServer http://10.0.2.2:8099 --es light 1 >/dev/null
+report "720p"; shot 0-light
 key DPAD_RIGHT; key DPAD_CENTER; key BACK
 for _ in 1 2 3; do key BACK; done
 top="$(adb shell dumpsys activity activities | grep -E "topResumedActivity" || true)"
@@ -63,6 +68,9 @@ key MENU; key DPAD_DOWN; key DPAD_DOWN; key DPAD_CENTER; sleep 2; shot 5-downloa
 key DPAD_CENTER; sleep 4; shot 6-player
 adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity"
 key BACK; key BACK; key BACK; key MENU; for _ in 1 2 3 4 5; do key DPAD_DOWN; done; shot 7-panel-bottom
+key DPAD_CENTER; for _ in 1 2 3 4 5; do key DPAD_DOWN; done; key DPAD_CENTER
+expect "диагностика открылась" 'diagnostics: ' 5; shot 8-diagnostics
+adb logcat -d -s GreenTubeTest | grep "diagnostics:" | tail -1 | sed 's/.*diagnostics:/ЗАМЕР диагностика:/'
 if adb logcat -d -b crash | grep -q "$pkg"; then echo "FAIL приложение падало"; adb logcat -d -b crash | tail -40; failed=1; fi
 [[ $failed == 0 ]] || why
 exit $failed

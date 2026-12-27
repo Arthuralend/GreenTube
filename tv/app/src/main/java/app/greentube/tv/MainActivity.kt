@@ -4,10 +4,12 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.os.Environment
 import android.os.SystemClock
 import android.speech.RecognizerIntent
 import android.view.KeyEvent
+import android.widget.FrameLayout
 import app.greentube.core.*
 
 /**
@@ -18,6 +20,9 @@ class MainActivity : YouTubeActivity() {
     override var site = "https://www.youtube.com"
     override val homePath = "/tv"
     override val userAgent get() = USER_AGENTS[agent]
+
+    /** Видео рисуется в разрешении интерфейса: всё, что выше, только нагружает приставку. */
+    override val maxVideoHeight get() = maxOf(1080, resources.displayMetrics.heightPixels)
 
     private val agent get() = settings.agent.coerceIn(USER_AGENTS.indices)
     private var triedAgents = 0
@@ -33,6 +38,28 @@ class MainActivity : YouTubeActivity() {
         .mapIndexed { i, dir ->
             Volume(dir, if (i == 0) tr("Память устройства", "Device storage") else tr("Внешний накопитель $i", "External drive $i"))
         }
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        if (BuildConfig.DEBUG && intent.hasExtra("light")) settings.set(Settings.LIGHT, intent.getStringExtra("light") == "1")
+        root.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ -> if (right - left != oldRight - oldLeft) web.post(::resizePage) }
+    }
+
+    override fun onSettingsChanged() = resizePage()
+
+    /**
+     * Облегчённый режим: страница рисуется в 720p и растягивается на экран, это в 2,25 раза меньше
+     * точек. Вёрстка остаётся прежней (1920 точек в ширину), видео растягивает видеочип.
+     */
+    private fun resizePage() {
+        val light = settings.isOn(Settings.LIGHT) && root.width > 1280
+        val width = if (light) 1280 else -1
+        if (root.width == 0 || web.layoutParams.width == width) return
+        web.layoutParams = FrameLayout.LayoutParams(width, if (light) 1280 * root.height / root.width else -1)
+        web.pivotX = 0f; web.pivotY = 0f
+        val scale = if (light) root.width / 1280f else 1f
+        web.scaleX = scale; web.scaleY = scale
+    }
 
     override fun onPageLoaded(uri: Uri) {
         // Вместо ТВ-интерфейса пришёл обычный сайт — представляемся другим телевизором.
@@ -67,7 +94,7 @@ class MainActivity : YouTubeActivity() {
             add(sleepItem())
             add(Panel.Item(tr("⚙  Настройки", "⚙  Settings"), keepOpen = true) {
                 val mode = Panel.Item(tr("Режим интерфейса: ", "Interface mode: ") + "${agent + 1} / ${USER_AGENTS.size}") { switchAgent() }
-                settingsPage(commonToggles(), listOf(mode))
+                settingsPage(commonToggles() + (Settings.LIGHT to tr("Облегчённый режим для слабых приставок", "Light mode for slow boxes")), listOf(mode, diagnosticsItem()))
             })
             add(Panel.Item(tr("🏠  Главная YouTube", "🏠  YouTube home")) { loadHome() })
             add(Panel.Item(tr("✕  Выйти", "✕  Exit")) { finish() })

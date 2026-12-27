@@ -49,10 +49,11 @@ fun formatCount(n: Long): String {
     }
 }
 
-class Settings(context: Context) {
+class Settings(private val context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
-    fun isOn(key: String) = prefs.getBoolean(key, true)
+    /** Всё включено, пока не выключили; облегчённый режим — только на слабых устройствах. */
+    fun isOn(key: String) = prefs.getBoolean(key, key != LIGHT || Hardware.isWeak(context))
     fun set(key: String, value: Boolean) = prefs.edit().putBoolean(key, value).apply()
 
     /** Номер варианта, которым ТВ-версия представляется YouTube. */
@@ -78,6 +79,7 @@ class Settings(context: Context) {
         const val DISLIKES = "dislikes"
         const val BACKGROUND = "background"
         const val PIP = "pip"
+        const val LIGHT = "light"
     }
 }
 
